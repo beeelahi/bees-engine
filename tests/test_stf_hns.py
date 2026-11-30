@@ -1,6 +1,7 @@
 """STF HNS: the short-timeframe watcher finds a forming right shoulder, then the complete pattern, follows it through
 the break to the target in its log (each stage once), settles failures, keeps continuation patterns (a top after a
 fall), and its backtest trades a break with no look-ahead."""
+import json
 import os
 import tempfile
 import unittest
@@ -100,11 +101,33 @@ class RunTest(unittest.TestCase):
         S.send_alerts = lambda evs, log=print: sent.append(len(evs)) or 0
         out = S.run(log=lambda *a: None)
         self.assertEqual(sent, [])                               # the first run only learns the current state
-        self.assertEqual(len(out["instruments"]), 5)
+        self.assertEqual(len(out["instruments"]), len(S.INSTR))
         self.assertEqual(set(out["series"]["XAU"]), {"15m", "1h", "4h"})
         self.assertTrue(os.path.exists(S.OUT) and os.path.exists(S.STATE))
         S.run(log=lambda *a: None)
         self.assertEqual(len(sent), 1)                           # later runs do send (here: an empty batch)
+
+    def test_a_new_instrument_starts_quiet(self):
+        """An instrument added later (or back after its data source was missing) only learns what is already under
+        way on its first run; the instruments already watched keep alerting."""
+        d = tempfile.mkdtemp()
+        S.OUT, S.STATE, S.BTSTATS = (os.path.join(d, x) for x in ("o.json", "s.json", "b.json"))
+        t, o, h, l, c = series([30 + (k % 3) * 0.1 for k in range(300)] + path(TOP))   # a top near its neckline
+        rows = list(zip(t, o, h, l, c))
+        S.klines = lambda *a, **k: rows
+        missing = {"NDX"}
+        S.source_for = lambda code, log=print: (None, None) if code in missing else ("spot", code + "USDT")
+        sent = []
+        S.send_alerts = lambda evs, log=print: sent.append([e["inst"] for e in evs]) or 0
+        S.run(log=lambda *a: None)                               # very first run: nothing sent, NDX has no data
+        self.assertEqual(json.load(open(S.STATE))["insts"], ["BTC", "ETH", "SOL", "XAG", "XAU"])
+        S.save_json(S.STATE, dict(json.load(open(S.STATE)), patterns={}))   # forget the patterns: all are new again
+        missing.clear()
+        S.run(log=lambda *a: None)
+        self.assertEqual(len(sent), 1)
+        self.assertNotIn("NDX", sent[0])                         # NDX's first run is quiet
+        self.assertTrue({"BTC", "XAU"} <= set(sent[0]))          # the others alert as before
+        self.assertIn("NDX", json.load(open(S.STATE))["insts"])
 
 
 if __name__ == "__main__":
