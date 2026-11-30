@@ -1,12 +1,14 @@
 """
 STF HNS: head-and-shoulders tops and inverse (bottoms) on short timeframes (15 minutes, 1 hour, 4 hours) for gold,
-silver, BTC, ETH and SOL (Python 3.9 stdlib only). Runs every 5 minutes on its own timer (bees-stf.timer).
+silver, BTC, ETH, SOL and the Nasdaq 100 (Python 3.9 stdlib only). Runs every 5 minutes on its own timer (bees-stf.timer).
 
 What it does each run
   * fetches the latest CLOSED candles (the candle still forming is never used) for every instrument and timeframe:
       gold    XAU  Binance XAUUSDT perpetual (falls back to PAXGUSDT spot, a gold-backed token, if it is unavailable)
       silver  XAG  Binance XAGUSDT perpetual
       BTC/ETH/SOL  Binance spot USDT pairs
+      Nasdaq  NDX  Binance QQQUSDT perpetual (tracks the Invesco QQQ ETF, a fraction of the index level; it trades around
+                   the clock, the index only in US hours)
   * finds patterns with the dashboard's own detector (bin/hs.py, the one behind the daily patterns), with swing sizes
     P = 5 and 10 candles and continuation patterns included (a top that forms after a fall, like a bearish flag),
     each tagged reversal or continuation;
@@ -49,9 +51,10 @@ EXAMPLES = os.path.join(ROOT, "web_export", "stf_examples.json")
 STATE = os.path.join(ROOT, "data", "stf_hns_state.json")
 BTSTATS = os.path.join(ROOT, "data", "stf_hns_backtest.json")
 
-INSTR = [("XAU", "Gold"), ("XAG", "Silver"), ("BTC", "Bitcoin"), ("ETH", "Ether"), ("SOL", "Solana")]
+INSTR = [("XAU", "Gold"), ("XAG", "Silver"), ("BTC", "Bitcoin"), ("ETH", "Ether"), ("SOL", "Solana"), ("NDX", "Nasdaq 100")]
 SOURCES = {"XAU": [("fapi", "XAUUSDT"), ("spot", "PAXGUSDT")], "XAG": [("fapi", "XAGUSDT")],
-           "BTC": [("spot", "BTCUSDT")], "ETH": [("spot", "ETHUSDT")], "SOL": [("spot", "SOLUSDT")]}
+           "BTC": [("spot", "BTCUSDT")], "ETH": [("spot", "ETHUSDT")], "SOL": [("spot", "SOLUSDT")],
+           "NDX": [("fapi", "QQQUSDT")]}
 SOURCE_NAME = {"fapi": "Binance USD-M perpetual", "spot": "Binance spot"}
 URL = {"spot": "https://api.binance.com/api/v3/klines", "fapi": "https://fapi.binance.com/fapi/v1/klines"}
 TFS = {"15m": 900_000, "1h": 3_600_000, "4h": 14_400_000}
@@ -726,7 +729,10 @@ def run(log=print, now=None):
                      "max_age": HS.MAX_AGE, "retest": HS.RETEST,
                      "shape": {tf: {"shoulder_min": TF_RULES.get(tf, {}).get("SHOULDER_MIN", SHOULDER_MIN),
                                     "time_ratio": list(TF_RULES.get(tf, {}).get("TIME_RATIO", TIME_RATIO))} for tf in TFS}}}
-    new_events, problems = [], []
+    new_events, problems, alertable = [], [], []
+    # instruments already watched; one seen for the first time (newly added, or its data source never worked before)
+    # only learns what is under way, like the very first run (state files from before this list: the original five)
+    known = S.get("insts") or ([] if first_run else ["BTC", "ETH", "SOL", "XAG", "XAU"])
     for code, name in INSTR:
         src, sym = source_for(code, log)
         out["instruments"].append({"code": code, "name": name, "source": SOURCE_NAME.get(src), "symbol": sym, "ok": bool(src)})
@@ -747,9 +753,12 @@ def run(log=print, now=None):
                 active = scan(t, o, h, l, c)
                 evs = update_log(S, code, tf, t, o, h, l, c, active, now_s)
             new_events += evs
+            if code in known:
+                alertable += evs          # an instrument's first run only learns what is already under way (no alerts)
             out["active"] += [row(code, tf, t, o, h, l, c, p, s_) for p, s_ in active]
             out["series"].setdefault(code, {})[tf] = {"last_ms": t[-1], "close": c[-1],
                                                        "bars": [[t[k], _r(o[k]), _r(h[k]), _r(l[k]), _r(c[k])] for k in range(max(0, len(c) - CHART_BARS), len(c))]}
+    S["insts"] = sorted(set(known) | {x["code"] for x in out["instruments"] if x["ok"]})
     S["events"] = (S["events"] + new_events)[-2000:]
     # keep settled patterns for the record; trim the oldest settled beyond 3,000
     settled = sorted((k for k, e in S["patterns"].items() if not e.get("open")), key=lambda k: S["patterns"][k].get("end_ms") or 0)
@@ -769,7 +778,7 @@ def run(log=print, now=None):
     out["problems"] = problems
     save_json(OUT, out)
     # the first run only learns what is already there: no alert flood for patterns that were already under way
-    sent = 0 if first_run else send_alerts(new_events, log)
+    sent = 0 if first_run else send_alerts(alertable, log)
     log(f"stf: {len(out['active'])} active, {len(new_events)} new events, {sent} alerts sent" + (f"; problems: {problems}" if problems else ""))
     return out
 
