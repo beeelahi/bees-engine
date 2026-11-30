@@ -119,15 +119,19 @@ class RunTest(unittest.TestCase):
         S.source_for = lambda code, log=print: (None, None) if code in missing else ("spot", code + "USDT")
         sent = []
         S.send_alerts = lambda evs, log=print: sent.append([e["inst"] for e in evs]) or 0
+
+        def state():
+            with open(S.STATE) as f:
+                return json.load(f)
         S.run(log=lambda *a: None)                               # very first run: nothing sent, NDX has no data
-        self.assertEqual(json.load(open(S.STATE))["insts"], ["BTC", "ETH", "SOL", "XAG", "XAU"])
-        S.save_json(S.STATE, dict(json.load(open(S.STATE)), patterns={}))   # forget the patterns: all are new again
+        self.assertEqual(state()["insts"], ["BTC", "ETH", "SOL", "XAG", "XAU"])
+        S.save_json(S.STATE, dict(state(), patterns={}))         # forget the patterns: all are new again
         missing.clear()
         S.run(log=lambda *a: None)
         self.assertEqual(len(sent), 1)
         self.assertNotIn("NDX", sent[0])                         # NDX's first run is quiet
-        self.assertTrue({"BTC", "XAU"} <= set(sent[0]))          # the others alert as before
-        self.assertIn("NDX", json.load(open(S.STATE))["insts"])
+        self.assertLessEqual({"BTC", "XAU"}, set(sent[0]))       # the others alert as before
+        self.assertIn("NDX", state()["insts"])
 
 
 if __name__ == "__main__":
