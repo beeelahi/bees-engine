@@ -71,6 +71,13 @@ class GridLiveTest(unittest.TestCase):
                     "start_coins": 1_000_000, "band": [0.02, 0.2], "sell_orders_live": 10, "recenter_steps": 3,
                     "buy_rungs": 15, "buy_orders_live": 15, "max_usdt": 10000}
 
+    def test_fill_event_keeps_small_quantities(self):
+        """A fractional fill (an ETH unit) is shown with its digits, not rounded to "0"; ZIG sizes keep separators."""
+        g = GL.GridLive(FakeMexc(1600.0), dict(self.cfg, symbol="ETHUSDT"), sqlite3.connect(":memory:"), log=lambda *a: None)
+        g.note("sold", 1, 1617.54, 0.22277619235387552, 0)
+        g.note("rebought", 1, 1597.83, 15000, 4.39)
+        self.assertEqual(g.events, ["ETH: sold 0.222776 @ 1617.54", "ETH: rebought 15,000 @ 1597.83 (+4.39 USDT)"])
+
     def run_grid(self, bars, cfg):
         ex = FakeMexc(bars[0][3])
         g = GL.GridLive(ex, cfg, sqlite3.connect(":memory:"), log=lambda *a: None)

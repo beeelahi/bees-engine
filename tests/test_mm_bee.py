@@ -387,6 +387,16 @@ class EventTextTest(unittest.TestCase):
         self.assertEqual(bee.events, ["JUP bee: bought 1,960 @ 0.2637 (-40.51 USDT)", "JUP bee: bought 1,960 @ 0.24 (+12.50 USDT)",
                                       "JUP bee: sold 1,960 @ 0.25"])
 
+    def test_small_quantities_are_not_rounded_to_zero(self):
+        """BTC, ETH and SOL units are fractions of a coin: the event shows 0.00646043, not "0"."""
+        clock = Clock()
+        bee = B.BeeLadder(FakeEx(52000, clock), {"symbol": "BTCUSDT"}, sqlite3.connect(":memory:"), log=lambda *a: None, clock=clock)
+        bee.note("sold", 0, 1, 54075, 0.006460432018133658)
+        bee.note("bought", 0, 1, 52297.5, 0.006460432018133658, 10.81)
+        self.assertEqual(bee.events, ["BTC bee: sold 0.00646043 @ 54075", "BTC bee: bought 0.00646043 @ 52297.5 (+10.81 USDT)"])
+        self.assertEqual([B.qty_text(q) for q in (5.168760014472528, 553.3115697449234, 1960, 100806451.6)],
+                         ["5.16876", "553.312", "1,960", "100,806,452"])
+
 
 if __name__ == "__main__":
     unittest.main()
