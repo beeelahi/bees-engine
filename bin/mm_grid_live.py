@@ -20,6 +20,8 @@ import os
 import time
 from datetime import datetime, timezone
 
+import mm_bee
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 STOP = os.path.join(ROOT, "MM_STOP")
 
@@ -217,7 +219,7 @@ class GridLive:
         self.con.execute("INSERT INTO grid_log VALUES(?,?,?,?,?,?,?)", (now(), self.sym, event, level, price, qty, profit))
         self.con.commit()
         if event in ("sold", "rebought", "rung bought", "rung resold"):
-            self.events.append(f"{self.sym.replace('USDT', '')}: {event} {qty:,.0f} @ {price:.6g}" + (f" ({profit:+,.2f} USDT)" if profit else ""))
+            self.events.append(f"{self.sym.replace('USDT', '')}: {event} {mm_bee.qty_text(qty)} @ {price:.6g}" + (f" ({profit:+,.2f} USDT)" if profit else ""))
 
     def cid(self, side):
         self.seq += 1
