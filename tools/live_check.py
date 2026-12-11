@@ -6,7 +6,8 @@ Daily check of the LIVE website's data (run from the private ops repository; Pyt
 Fails (exit 1) and lists every problem when the published data is stale, missing, malformed or inconsistent:
 daily package built within 36 hours and data through yesterday or the day before; live prices refreshed within
 45 minutes for 90%+ of the universe; 4-hour charts within 6 hours, 1-hour charts within 3 hours (ZIG included);
-every core file parses; the bots' integrity check is "ok"; the page carries its security policy; the privacy and
+every core file parses; the screener lists exactly the universe, every row dated the package's last day; the bots'
+integrity check is "ok"; the page carries its security policy; the privacy and
 terms pages answer. Prints a short summary either way.
 """
 import json
@@ -25,6 +26,25 @@ def get(base, path):
 
 def ts(s):
     return datetime.strptime(s[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+
+
+def screener_problems(ov, scr):
+    """The screener must list every pair of the universe (overview counts) and each row must carry the package's
+    last day; a short or stale screener means a partial export that would show old numbers as current."""
+    probs = []
+    if not ov or not isinstance(scr, dict):
+        return probs
+    cols, rows = scr.get("columns") or [], scr.get("rows") or []
+    want = (ov.get("counts") or {}).get("pairs_filtered")
+    if want is not None and len(rows) != want:
+        probs.append(f"screener lists {len(rows)} pairs, the universe has {want}")
+    last = ov.get("last_date")
+    if last and "last_date" in cols:
+        i = cols.index("last_date")
+        old = sorted(r[0] for r in rows if (r[i] or "") < last)
+        if old:
+            probs.append(f"{len(old)} screener row(s) older than {last}: " + ", ".join(old[:5]) + (" ..." if len(old) > 5 else ""))
+    return probs
 
 
 def main(base):
@@ -51,6 +71,7 @@ def main(base):
         st = ov.get("status") or {}
         if st.get("last_run_ok") is False:
             probs.append("the last engine run reported a problem")
+    probs += screener_problems(ov, J.get("screener"))
     px = J.get("prices")
     if px:
         age = (now - ts(px["as_of"])).total_seconds() / 60
