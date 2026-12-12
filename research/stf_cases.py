@@ -11,53 +11,54 @@ import stf_lab as L  # noqa: E402
 import stf_ref as R  # noqa: E402
 
 S, HS = L.S, L.HS
-# (market, timeframe, head window from, to (UTC), what Bilal showed)
+# (market, timeframe, head window from, to (UTC), what Bilal showed). Earlier cases (silver/gold Oct-Nov 2026) are
+# recorded in git history and the BEESELLS project notes.
 CASES = [
-    ("XAG", "15m", "2026-11-23 08:00", "2026-11-24 04:00", "silver 22-25 Nov, rising neckline ~41.6, his trade"),
-    ("XAG", "15m", "2026-10-05 09:00", "2026-10-05 20:00", "silver 5 Oct, rising neckline from 09:30"),
-    ("XAG", "15m", "2026-10-06 12:00", "2026-10-07 01:00", "silver 6-7 Oct, rising neckline, broke ~01:30 7 Oct"),
-    ("XAG", "15m", "2026-10-10 00:00", "2026-10-12 23:00", "silver ~10-13 Oct, rising neckline"),
-    ("XAU", "15m", "2026-10-08 12:00", "2026-10-10 06:00", "gold (OANDA) head ~4,148 between the 8th and 10th"),
-    ("XAU", "15m", "2026-09-08 12:00", "2026-09-10 06:00", "gold (OANDA) same chart if it was September"),
+    ("BTC", "1h", "2026-12-11 08:00", "2026-12-11 18:00", "BTC 1h inverse 10-12 Dec, head ~45,654"),
+    ("BTC", "15m", "2026-12-11 08:00", "2026-12-11 18:00", "BTC 15m inverse 10-12 Dec, head ~45,654"),
 ]
 
 
-# Bilal's drawn layouts: (market, tf, left-shoulder window, head window, right-shoulder window, label); each point is
-# the extreme candle in its window, the neckline runs through the lowest points between them (as the watcher draws it)
+# Bilal's drawn layouts: (market, tf, kind, left-shoulder window, head window, right-shoulder window, label); each point is
+# the extreme candle in its window, the neckline runs through the extremes between them (as the watcher draws it)
 LAYOUTS = [
-    ("XAG", "15m", ("2026-11-23 00:00", "2026-11-23 08:00"), ("2026-11-23 10:00", "2026-11-23 18:00"), ("2026-11-24 08:00", "2026-11-24 15:00"), "silver 22-25 Nov as drawn"),
-    ("XAG", "15m", ("2026-10-05 05:00", "2026-10-05 09:00"), ("2026-10-05 10:00", "2026-10-05 12:00"), ("2026-10-05 12:15", "2026-10-05 14:00"), "silver 5 Oct"),
-    ("XAG", "15m", ("2026-10-10 12:00", "2026-10-11 12:00"), ("2026-10-11 12:00", "2026-10-12 12:00"), ("2026-10-12 12:00", "2026-10-13 10:00"), "silver 10-13 Oct"),
-    ("XAU", "15m", ("2026-11-09 00:00", "2026-11-09 06:00"), ("2026-11-09 14:00", "2026-11-10 01:00"), ("2026-11-10 03:00", "2026-11-10 08:00"), "gold 9-10 Nov (OANDA chart; the weekend is squeezed out)"),
+    ("BTC", "1h", "inverse", ("2026-12-11 00:00", "2026-12-11 09:00"), ("2026-12-11 10:00", "2026-12-11 16:00"), ("2026-12-11 16:00", "2026-12-11 23:00"), "BTC 1h inverse 10-12 Dec as drawn"),
+    ("BTC", "15m", "inverse", ("2026-12-11 00:00", "2026-12-11 09:00"), ("2026-12-11 10:00", "2026-12-11 16:00"), ("2026-12-11 16:00", "2026-12-11 23:00"), "BTC 15m inverse 10-12 Dec as drawn"),
 ]
 
 
-def layout(rows, tf, lw, hw, rw, what, P=5):
+def layout(rows, tf, kind, lw, hw, rw, what, P=5):
     t, o, h, l, c = S._series(rows)
-    pick = lambda w, f: f([k for k in range(len(t)) if w[0] <= L.utc(t[k]) <= w[1]], key=lambda k: h[k])  # noqa: E731
-    lsh, hd, rsh = pick(lw, max), pick(hw, max), pick(rw, max)
-    t1, t2 = min(range(lsh + 1, hd), key=lambda k: l[k]), min(range(hd + 1, rsh), key=lambda k: l[k])
-    m = (l[t2] - l[t1]) / (t2 - t1)
-    H = h[hd] - (l[t1] + m * (hd - t1))
-    p = {"kind": "top", "sg": 1, "P": P, "lsh": lsh, "hd": hd, "rsh": rsh, "t1": t1, "t2": t2, "m": m, "b": l[t1] - m * t1,
+    sg = 1 if kind == "top" else -1
+    X, Y = (h, l) if sg == 1 else (l, h)
+    pick = lambda w: max([k for k in range(len(t)) if w[0] <= L.utc(t[k]) <= w[1]], key=lambda k: sg * X[k])  # noqa: E731
+    lsh, hd, rsh = pick(lw), pick(hw), pick(rw)
+    lo = lambda k: sg * Y[k]  # noqa: E731
+    t1, t2 = min(range(lsh + 1, hd), key=lo), min(range(hd + 1, rsh), key=lo)
+    m = (Y[t2] - Y[t1]) / (t2 - t1)
+    H = sg * (X[hd] - (Y[t1] + m * (hd - t1)))
+    p = {"kind": kind, "sg": sg, "P": P, "lsh": lsh, "hd": hd, "rsh": rsh, "t1": t1, "t2": t2, "m": m, "b": Y[t1] - m * t1,
          "height": H, "known": rsh + P, "context": "reversal"}
     with S.rules(tf):
         f = R.fails(p, h, l, c)
-    swing = max(k for k in range(1, 30) if all(h[rsh] >= h[j] for j in range(max(0, rsh - k), min(len(h), rsh + k + 1))))
-    print(f"\n== {what}: LS {L.utc(t[lsh])[5:]} {h[lsh]} | H {L.utc(t[hd])[5:]} {h[hd]} | RS {L.utc(t[rsh])[5:]} {h[rsh]} | neck {l[t1]}@{L.utc(t[t1])[5:]} -> {l[t2]}@{L.utc(t[t2])[5:]} | height {H:.4g}")
+    swing = max(k for k in range(1, 30) if all(sg * X[rsh] >= sg * X[j] for j in range(max(0, rsh - k), min(len(X), rsh + k + 1))))
+    print(f"\n== {what}: LS {L.utc(t[lsh])[5:]} {X[lsh]} | H {L.utc(t[hd])[5:]} {X[hd]} | RS {L.utc(t[rsh])[5:]} {X[rsh]} | neck {Y[t1]}@{L.utc(t[t1])[5:]} -> {Y[t2]}@{L.utc(t[t2])[5:]} | height {H:.4g}")
     print(f"   shape: {'; '.join(f) or 'passes'}; the right shoulder is a {swing}-candle swing (the watcher uses 5 and 10)")
+    print(f"   last close {c[-1]} at {L.utc(t[-1])}; extreme since the head: high {max(h[hd:])} / low {min(l[hd:])}")
     for i in range(p["known"], min(len(c), rsh + HS.MAX_WAIT + 2)):
         st = HS.state(p, o, h, l, c, i)
         if st is None:
             print(f"   {L.utc(t[i])}: no longer valid (right shoulder taken out, or expired)")
             break
         if st["brk"] is not None:
-            b = {"n": i, "kind": "top", "sg": 1, "target": st["target"], "stop_shoulder": h[rsh],
-                 "stop_neck": st["neck"] + HS.FAIL * H}
-            tr = S.trade(rows, b, "stop_shoulder")
-            print(f"   close through the neckline {L.utc(t[st['brk']])}, alert would be {L.utc(t[i])} ({st['status']}), target {st['target']:.4g}"
+            b = {"n": i, "kind": kind, "sg": sg, "target": st["target"], "stop_shoulder": X[rsh],
+                 "stop_neck": st["neck"] + sg * HS.FAIL * H}
+            tr = S.trade(rows, b, "stop_shoulder") if i + 1 < len(rows) else None
+            print(f"   close through the neckline {L.utc(t[st['brk']])}, alert would be {L.utc(t[i])} ({st['status']}), target {st['target']:.6g}"
                   f" -> {tr and (tr['exit'], tr['r'])}")
             break
+    else:
+        print("   no close through the neckline yet")
 
 
 def main():
@@ -114,5 +115,5 @@ def main():
 
 if __name__ == "__main__":
     main()
-    for code, tf, lw, hw, rw, what in LAYOUTS:
-        layout(L.history(code, tf, log=lambda *x: None)[0], tf, lw, hw, rw, what)
+    for code, tf, kind, lw, hw, rw, what in LAYOUTS:
+        layout(L.history(code, tf, log=lambda *x: None)[0], tf, kind, lw, hw, rw, what)
