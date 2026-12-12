@@ -18,15 +18,23 @@ class ParseTest(unittest.TestCase):
         r = P.parse(BTC_PLAN)
         self.assertEqual(r["errors"], [])
         p = r["plan"]
-        self.assertEqual((p["market"], p["side"], p["target"], p["cmp"]), ("BTC", "short", 40200, 47650))
+        self.assertEqual((p["market"], p["side"], p["cmp"]), ("BTC", "short", 47650))
+        self.assertEqual((p["target_zone"], p["target"], p["target_px"]), ([39980, 40020], 40020, 40060))   # just before the zone
         kinds = [(s["kind"], s["src"]) for s in p["steps"]]
         self.assertEqual(kinds, [("entries", 1), ("stop", 1), ("close", 2), ("entries", 3), ("stop", 3)])
-        self.assertEqual([(o["price"], o["w"]) for o in p["steps"][0]["orders"]], [(47800, .25), (48400, .5), (48600, .25)])
-        self.assertEqual((p["steps"][2]["price"], p["steps"][2]["pct"]), (43600, .5))
-        self.assertEqual([o["price"] for o in p["steps"][3]["orders"]], [45400, 45800, 46500])
-        self.assertEqual(p["steps"][4]["price"], 48500)
+        self.assertEqual([(o["level"], o["px"], o["w"]) for o in p["steps"][0]["orders"]], [(47800, 47752, .25), (48400, 48352, .5), (48600, 48551, .25)])
+        self.assertEqual((p["steps"][1]["level"], p["steps"][1]["px"]), (49600, 49650))     # the stop sits just beyond
+        self.assertEqual((p["steps"][2]["level"], p["steps"][2]["px"], p["steps"][2]["pct"]), (43600, 43644, .5))
+        self.assertEqual([o["px"] for o in p["steps"][3]["orders"]], [45355, 45754, 46454])
+        self.assertEqual(p["steps"][4]["px"], 48548)
         self.assertTrue(any("hedge" in w for w in r["warnings"]))           # the optional ideas are flagged, not acted on
-        self.assertTrue(any("39980" in w for w in r["warnings"]))           # the second target number is flagged
+        self.assertTrue(any("zone" in w for w in r["warnings"]))            # 40,200 vs the zone is flagged
+
+    def test_offset_line_and_single_target(self):
+        p = P.parse("BTC\nOffset: 20\nShort 48000\nStop 49000\nTarget: 40000")["plan"]
+        self.assertEqual((p["steps"][0]["orders"][0]["px"], p["steps"][1]["px"], p["target_px"]), (47980, 49020, 40020))
+        p = P.parse("BTC\nOffset: 0%\nShort 48000\nStop 49000\nTarget: 40000")["plan"]
+        self.assertEqual((p["steps"][0]["orders"][0]["px"], p["target_px"]), (48000, 40000))
 
     def test_refuses_bad_plans(self):
         self.assertTrue(P.parse("BTC\nShort 48000\nTarget 40000")["errors"])                 # no stop
@@ -41,16 +49,23 @@ class SizeTest(unittest.TestCase):
         p = P.parse(BTC_PLAN)["plan"]
         z = P.size(p, 1000, 10000, 5)
         self.assertAlmostEqual(z["worst"], -1000, delta=0.5)
-        # worst: step 1 never fills, 43,600 is reached, step 3 fills (avg 45,875) and is stopped at 48,500
-        self.assertIn("step 1 entries do not fill", z["paths"][0]["story"])
-        per = (48500 * 1.0005 - 45875) + 45875 * P.FEE_MAKER + 48500 * 1.0005 * P.FEE_TAKER
+        # step 3 only runs after step 2 closed something, sized from step 1's fill: the worst is step 1 full and stopped
+        self.assertEqual(z["worst_story"], ["step 1: all entries fill", "stopped at 49650"])
+        avg = .25 * 47752 + .5 * 48352 + .25 * 48551
+        stop = 49650 * 1.0005
+        per = (stop - avg) + avg * P.FEE_MAKER + stop * P.FEE_TAKER
         self.assertAlmostEqual(z["q"], 1000 / per, places=5)
-        self.assertGreater(z["best"], 4 * 1000)
+        self.assertIn("plan ends", sum((x["story"] for x in z["paths"]), []))
+
+    def test_carry_on_option_brings_back_the_trap(self):
+        p = P.parse(BTC_PLAN + "\nContinue even if nothing to close")["plan"]
+        z = P.size(p, 1000)
+        self.assertIn("step 1: no entries fill", z["worst_story"])
 
 
 class PaperTest(unittest.TestCase):
-    def run_plan(self, bars):
-        p = P.parse(BTC_PLAN)["plan"]
+    def run_plan(self, bars, extra=""):
+        p = P.parse(BTC_PLAN + extra)["plan"]
         z = P.size(p, 1000)
         st = P.new_state("x", p, z, 0)
         for k, b in enumerate(bars, start=1):
@@ -58,37 +73,35 @@ class PaperTest(unittest.TestCase):
         return st, z
 
     def test_full_plan_to_target(self):
-        bars = [(47650, 48000, 47600, 47900),    # 47,800 fills
-                (47900, 48650, 47900, 48600),    # 48,400 and 48,600 fill
-                (48600, 48600, 43500, 43700),    # 43,600: half closed, unfilled none, step 3 armed
-                (43700, 46600, 43700, 46400),    # bounce: all of step 3 fills (stop now 48,500)
-                (46400, 46400, 40100, 40150)]    # target 40,200
+        bars = [(47650, 48000, 47600, 47900),    # 47,752 fills
+                (47900, 48600, 47900, 48500),    # 48,352 and 48,551 fill
+                (48500, 48500, 43600, 43700),    # 43,644: half closed, step 3 armed (stop 48,548)
+                (43700, 46500, 43700, 46400),    # bounce: all of step 3 fills
+                (46400, 46400, 40050, 40100)]    # target 40,060
         st, z = self.run_plan(bars)
         self.assertEqual(st["status"], "done")
         self.assertEqual(st["pos"], 0)
-        q = z["q"]
-        expect = 0.5 * q * (48300 - 43600) + 0.5 * q * (48300 - 40200) + q * (45875 - 40200)
-        self.assertAlmostEqual(st["realized"], expect, places=4)
         self.assertAlmostEqual(st["realized"] - st["fees"], z["best"], delta=0.05)   # the paper result equals the plan's best path
 
     def test_stop_and_adverse_first(self):
-        # one candle reaches both the stop (high) and 43,600 (low): the stop is taken, never the profit
-        st, z = self.run_plan([(47650, 49700, 43000, 45000)])
+        st, z = self.run_plan([(47650, 49700, 43000, 45000)])     # one candle: stop (high) and 43,644 (low): stop taken
         self.assertEqual(st["status"], "stopped")
-        self.assertAlmostEqual(st["realized"] - st["fees"], -510.39, delta=0.5)   # = the "step 1 fills, stopped" path
-        self.assertEqual(st["stop"], 49600)
+        self.assertAlmostEqual(st["realized"] - st["fees"], -1000, delta=0.5)
+        self.assertEqual(st["stop"], 49650)
 
-    def test_close_cancels_unfilled_and_moves_stop(self):
-        st, z = self.run_plan([(47650, 47900, 47600, 47700),       # only 47,800 fills
-                               (47700, 47700, 43550, 43600)])      # 43,600: half closed, 48,400/48,600 cancelled
-        self.assertEqual([o["price"] for o in st["orders"] if o["open"]], [45400, 45800, 46500])
-        self.assertEqual(st["stop"], 48500)
-        self.assertAlmostEqual(st["pos"], z["q"] * 0.25 * 0.5, places=8)
+    def test_nothing_to_close_ends_the_plan(self):
+        st, z = self.run_plan([(47650, 47700, 43500, 43600)])     # straight to 43,644 with nothing filled
+        self.assertEqual(st["status"], "ended")
+        self.assertFalse([o for o in st["orders"] if o["open"]])
 
-    def test_entries_not_filled_on_arming_candle(self):
-        st, z = self.run_plan([(47650, 47700, 43500, 43600),       # straight to 43,600, no fills; step 3 armed now
-                               (43600, 45500, 43600, 45450)])      # next candle: 45,400 fills
-        self.assertAlmostEqual(st["pos"], z["q"] * 0.25, places=8)
+    def test_step3_sized_from_what_step1_filled(self):
+        st, z = self.run_plan([(47650, 47900, 47600, 47700),       # only 47,752 fills (a quarter of step 1)
+                               (47700, 47700, 43550, 43600)])      # 43,644: half closed, 48,352/48,551 cancelled
+        q1 = z["q"] * 0.25
+        self.assertEqual(st["stop"], 48548)
+        self.assertAlmostEqual(st["pos"], q1 * 0.5, places=8)
+        self.assertEqual([(o["price"], round(o["qty"], 8)) for o in st["orders"] if o["open"]],
+                         [(45355, round(q1 * .25, 8)), (45754, round(q1 * .5, 8)), (46454, round(q1 * .25, 8))])
 
     def test_cancel_closes_at_market(self):
         st, z = self.run_plan([(47650, 47900, 47600, 47700)])

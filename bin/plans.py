@@ -12,9 +12,13 @@ Plan language (forgiving, case-insensitive; one instruction per line):
   Stoploss: 49600                     the stop for the whole position
   Square 50% at 43,600                close part of the position when price gets there (also close/book/take profit)
   Move stoploss to: 48,500            from this step on the stop is here
-  Size: 100%                          an entry step's size relative to step 1 (default 100%)
-  Target: 40,200                      close everything there
+  Size: 100%                          a later entry step's size, relative to what step 1 actually FILLED (default 100%)
+  Target: 40,200  (or a zone: 39,980-40,020)   close everything there (just before the zone's near edge)
+  Offset: 0.1%  (or Offset: 20)       orders sit this far BEFORE each level (entries, closes, target) so they fill as
+                                      price gets there, and stops this far BEYOND it (default 0.1%)
   Keep unfilled orders                (optional) do not cancel earlier unfilled entries when a close level is reached
+  Continue even if nothing to close   (optional) by default (Bilal, 12 Dec) a step after a partial close only runs if
+                                      that close actually closed something; otherwise the plan ends there
 
 How it is executed (paper): closed 1-minute candles from Hyperliquid (the venue for live trading later), checked every
 10 seconds. Inside one candle the adverse side is assumed to come first (for a short: the high, so entries fill and the
@@ -57,6 +61,7 @@ MARKETS = {   # code -> Hyperliquid coin, words that name it, price decimals sho
 FEE_MAKER = 0.0005     # assumed, per fill, as a fraction (0.05%): kept on the high side on purpose
 FEE_TAKER = 0.0006     # stops and market closes
 SLIPPAGE = 0.0005      # stops and market closes fill this much worse
+OFFSET_PCT = 0.1       # default: orders 0.1% before each level (entries, closes, target), stops 0.1% beyond it
 MAX_STEPS = 12
 MAX_ORDERS = 20
 
@@ -77,6 +82,7 @@ def parse(text):
     errors, warnings, read = [], [], []
     lines = [ln.rstrip() for ln in str(text).replace("\r", "").split("\n")]
     market, side, cmp_, target, keep = None, None, None, None, False
+    target_zone, offset, go_on = None, {"pct": OFFSET_PCT}, False
     blocks, cur, entry_mode = [], None, False
 
     def block():
@@ -110,16 +116,36 @@ def parse(text):
             cmp_ = nums(lo)[-1]
             read.append((ln, f"current price {cmp_:g} (a check only)"))
             continue
+        if re.search(r"\b(continue|carry on|go on) even if\b|\bwithout a position\b", lo):
+            go_on = True
+            read.append((ln, "later steps run even if a close level is reached with nothing to close"))
+            continue
         if re.search(r"\bkeep unfilled\b", lo):
             keep = True
             read.append((ln, "earlier unfilled entries stay open when a close level is reached"))
             continue
+        moff = re.search(r"\boffset\b\s*[:=]?\s*(" + NUM + r")\s*(%)?", lo)
+        if moff:
+            offset = {"pct": num(moff.group(1))} if moff.group(2) else {"abs": num(moff.group(1))}
+            read.append((ln, f"orders placed {moff.group(1)}{'%' if moff.group(2) else ''} before each level (stops: beyond it)"))
+            continue
         if re.search(r"\btarget\b", lo):
             after = lo[re.search(r"\btarget\b", lo).end():]
             v = nums(after)
-            if v:
-                target = v[0]
-                how = f"final target {target:g}: everything is closed there"
+            zone = re.search(r"(" + NUM + r")\s*(?:-|–|—|to)\s*(" + NUM + r")", after)
+            if zone and abs(num(zone.group(1)) - num(zone.group(2))) < 0.05 * max(num(zone.group(1)), 1):
+                target_zone = sorted([num(zone.group(1)), num(zone.group(2))])
+                target = None
+                how = f"target zone {target_zone[0]:g}-{target_zone[1]:g}: everything is closed slightly before it"
+                other = [x for x in v if x not in target_zone]
+                if other:
+                    warnings.append(f"The target line gives {', '.join(f'{x:g}' for x in other)} and the zone {target_zone[0]:g}-{target_zone[1]:g}. "
+                                    f"The zone is used (closing slightly before it); write \"Target: <price>\" alone to use one price instead.")
+                    how += f" ({', '.join(f'{x:g}' for x in other)} not used)"
+                read.append((ln, how))
+            elif v:
+                target, target_zone = v[0], None
+                how = f"final target {target:g}: everything is closed slightly before it"
                 if len(v) > 1:
                     warnings.append(f"The target line also mentions {', '.join(f'{x:g}' for x in v[1:])}. "
                                     f"{target:g} (the first number) is used; write \"Target: <price>\" on its own to choose another.")
@@ -227,14 +253,19 @@ def parse(text):
         errors.append("No stop-loss found. Every plan needs one (\"Stoploss: <price>\").")
     elif steps and steps[0]["kind"] == "entries" and not any(s["kind"] == "stop" for s in steps[:2]):
         errors.append("The first entries need a stop-loss in the same step.")
+    if target is None and target_zone:
+        target = target_zone[1] if side == "short" else target_zone[0]      # the edge reached first
     if target is None:
         errors.append("No target found (\"Target: <price>\").")
     plan = None
     if not errors:
-        plan = {"v": 1, "market": market, "side": side, "steps": steps, "target": target, "keep_unfilled": keep, "cmp": cmp_}
+        plan = {"v": 2, "market": market, "side": side, "steps": steps, "target": target, "target_zone": target_zone,
+                "keep_unfilled": keep, "continue_without_position": go_on, "offset": offset, "cmp": cmp_}
         errors += check(plan, warnings)
         if errors:
             plan = None
+        else:
+            place(plan)
     return {"plan": plan, "errors": errors, "warnings": warnings, "read": read}
 
 
@@ -275,47 +306,79 @@ def check(plan, warnings):
     return errors
 
 
+# ------------------------------------------------------------------------------------------------ order prices
+def place(plan):
+    """Order prices: slightly BEFORE each level for entries, partial closes and the target (so they fill as price
+    gets there), slightly BEYOND it for stops (room for a wick). 'level' is what Bilal wrote, 'px' the order."""
+    sg = -1 if plan["side"] == "short" else 1
+    dec = MARKETS[plan["market"]][2]
+    off = plan.get("offset") or {"pct": OFFSET_PCT}
+
+    for s in plan["steps"]:
+        if s["kind"] == "entries":
+            for o in s["orders"]:
+                o["level"] = o.get("level", o["price"])
+                d = off["abs"] if "abs" in off else o["level"] * off["pct"] / 100
+                o["px"] = round(o["level"] + sg * d, dec)          # short sells a bit lower, long buys a bit higher
+        elif s["kind"] == "close":
+            s["level"] = s.get("level", s["price"])
+            d = off["abs"] if "abs" in off else s["level"] * off["pct"] / 100
+            s["px"] = round(s["level"] - sg * d, dec)              # short buys back a bit higher
+        elif s["kind"] == "stop":
+            s["level"] = s.get("level", s["price"])
+            d = off["abs"] if "abs" in off else s["level"] * off["pct"] / 100
+            s["px"] = round(s["level"] - sg * d, dec)              # short: stop a bit above the level
+    plan["target_level"] = plan.get("target_level", plan["target"])
+    d = off["abs"] if "abs" in off else plan["target_level"] * off["pct"] / 100
+    plan["target_px"] = round(plan["target_level"] - sg * d, dec)
+    return plan
+
+
 # ------------------------------------------------------------------------------------------------ sizing
-def _paths(plan):
-    """Every way the plan can unfold: for each entry step, filled fully or not at all (partial fills sit in
-    between), and the end: stopped after any step that has been reached, or the target after the last one."""
-    steps = plan["steps"]
-    n_entry = sum(1 for s in steps if s["kind"] == "entries")
-    for fills in itertools.product((True, False), repeat=n_entry):
-        waits = [i for i, s in enumerate(steps) if s["kind"] == "close"]
-        cut_points = waits + [len(steps)]
-        for end_at in range(len(cut_points)):
-            yield fills, cut_points[end_at], "stop"
-        yield fills, len(steps), "target"
+def _entry_steps(plan):
+    return [i for i, s in enumerate(plan["steps"]) if s["kind"] == "entries"]
 
 
 def play(plan, q, fills, upto, end, fee_m=FEE_MAKER, fee_t=FEE_TAKER, slip=SLIPPAGE):
-    """P&L of one path for step-1 size q (coins). Returns (pnl, max_notional, story)."""
+    """P&L of one path for step-1 size q. fills[k] = how many orders of entry step k fill (they fill nearest first,
+    as price moves to them). Later entry steps are sized from what the first entry step actually filled. A close
+    level reached with nothing to close ends the plan (unless the plan says to carry on).
+    Returns (pnl, max_notional, story, ended_early)."""
     sg = -1 if plan["side"] == "short" else 1
-    pos, cost, pnl, stop, max_not, story, k = 0.0, 0.0, 0.0, None, 0.0, [], 0
-    for i, s in enumerate(plan["steps"][:upto]):
+    pos, cost, pnl, stop, max_not, story, k, base = 0.0, 0.0, 0.0, None, 0.0, [], 0, None
+    steps = plan["steps"]
+    for i, s in enumerate(steps[:upto]):
         if s["kind"] == "entries":
-            if fills[k]:
-                for o in s["orders"]:
-                    qq = q * s["ratio"] * o["w"]
-                    pos += qq
-                    cost += qq * o["price"]
-                    pnl -= qq * o["price"] * fee_m
-                    max_not = max(max_not, pos * o["price"])
-                story.append(f"step {s['src']} entries fill")
-            else:
-                story.append(f"step {s['src']} entries do not fill")
+            n = fills[k]
+            orders = sorted(s["orders"], key=lambda o: -sg * o["px"])           # nearest to price first
+            size_ref = q if base is None or (base == 0 and plan.get("continue_without_position")) else base
+            filled = 0.0
+            for o in orders[:n]:
+                qq = size_ref * s["ratio"] * o["w"]
+                pos += qq
+                cost += qq * o["px"]
+                filled += qq
+                pnl -= qq * o["px"] * fee_m
+                max_not = max(max_not, pos * o["px"])
+            if base is None:
+                base = filled
+            story.append(f"step {s['src']}: " + ("no entries fill" if n == 0 else "all entries fill" if n == len(orders) else f"{n} of {len(orders)} entries fill"))
             k += 1
         elif s["kind"] == "stop":
-            stop = s["price"]
+            stop = s["px"]
         elif s["kind"] == "close":
             if pos > 0:
                 avg = cost / pos
                 qq = pos * s["pct"]
-                pnl += sg * (s["price"] - avg) * qq - qq * s["price"] * fee_m
+                pnl += sg * (s["px"] - avg) * qq - qq * s["px"] * fee_m
                 pos -= qq
                 cost = avg * pos
-            story.append(f"{s['pct'] * 100:g}% closed at {s['price']:g}")
+                story.append(f"{s['pct'] * 100:g}% closed at {s['px']:g}")
+            else:
+                story.append(f"{s['level']:g} reached with nothing to close")
+                if not plan.get("continue_without_position"):
+                    story.append("plan ends")
+                    return pnl, max_not, story, True
     if pos > 0:
         avg = cost / pos
         if end == "stop":
@@ -323,54 +386,70 @@ def play(plan, q, fills, upto, end, fee_m=FEE_MAKER, fee_t=FEE_TAKER, slip=SLIPP
             pnl += sg * (px - avg) * pos - pos * px * fee_t
             story.append(f"stopped at {stop:g}")
         else:
-            pnl += sg * (plan["target"] - avg) * pos - pos * plan["target"] * fee_m
-            story.append(f"target {plan['target']:g}")
+            pnl += sg * (plan["target_px"] - avg) * pos - pos * plan["target_px"] * fee_m
+            story.append(f"target {plan['target_px']:g}")
     else:
-        story.append("stopped (no position open)" if end == "stop" else f"target {plan['target']:g} with no position")
-    return pnl, max_not, story
+        story.append("stopped (no position open)" if end == "stop" else f"target {plan['target_px']:g} with no position")
+    return pnl, max_not, story, False
+
+
+def _paths(plan):
+    """Every way the plan can unfold: each entry step fills 0..all of its orders (nearest first), and the end comes
+    as a stop after any stretch of steps, or the target after the last one."""
+    steps = plan["steps"]
+    counts = [range(len(steps[i]["orders"]) + 1) for i in _entry_steps(plan)]
+    cut_points = [i for i, s in enumerate(steps) if s["kind"] == "close"] + [len(steps)]
+    for fills in itertools.product(*counts):
+        for c in cut_points:
+            yield fills, c, "stop"
+        yield fills, len(steps), "target"
 
 
 def size(plan, max_loss, account=None, leverage=None):
-    """Largest step-1 size whose worst path loses max_loss; every path listed for the page."""
-    out = []
-    seen = set()
+    """Largest step-1 size whose worst path loses max_loss; the distinct paths listed for the page."""
+    allp, seen = [], set()
     for fills, upto, end in _paths(plan):
-        k_pnl, k_not, story = play(plan, 1.0, fills, upto, end)
-        key = (" -> ".join(story))
+        k_pnl, k_not, story, early = play(plan, 1.0, fills, upto, end)
+        key = " -> ".join(story)
         if key in seen:
             continue
         seen.add(key)
-        out.append({"pnl_per_unit": k_pnl, "notional_per_unit": k_not, "story": story, "end": end})
-    worst = min(out, key=lambda x: x["pnl_per_unit"])
-    best = max(out, key=lambda x: x["pnl_per_unit"])
+        allp.append({"pnl_per_unit": k_pnl, "notional_per_unit": k_not, "story": story,
+                     "full": all(f in (0, len(plan["steps"][i]["orders"])) for f, i in zip(fills, _entry_steps(plan)))})
+    worst = min(allp, key=lambda x: x["pnl_per_unit"])
+    best = max(allp, key=lambda x: x["pnl_per_unit"])
     if worst["pnl_per_unit"] >= 0:
         raise ValueError("no losing path: check the stop")
     q = max_loss / -worst["pnl_per_unit"]
     dec = 6 if plan["market"] in ("BTC", "XAU", "NAS100") else 4
     q = float(f"{q:.{dec}f}")
-    for x in out:
+    for x in allp:
         x["pnl"] = round(x["pnl_per_unit"] * q, 2)
         x["max_notional"] = round(x["notional_per_unit"] * q, 2)
-    out.sort(key=lambda x: x["pnl"])
-    max_not = max(x["max_notional"] for x in out)
+    shown = [x for x in allp if x["full"] or x is worst or x is best]        # whole steps only, plus the extremes
+    shown.sort(key=lambda x: x["pnl"])
+    max_not = max(x["max_notional"] for x in allp)
     res = {"q": q, "unit": plan["market"] if plan["market"] in ("BTC", "ETH", "SOL") else "contracts",
            "worst": round(worst["pnl_per_unit"] * q, 2), "best": round(best["pnl_per_unit"] * q, 2),
-           "reward_risk": round(best["pnl_per_unit"] / -worst["pnl_per_unit"], 2), "max_notional": max_not,
-           "paths": [{"pnl": x["pnl"], "story": x["story"], "max_notional": x["max_notional"]} for x in out],
-           "fees": {"maker": FEE_MAKER, "taker": FEE_TAKER, "slippage": SLIPPAGE}}
+           "worst_story": worst["story"], "reward_risk": round(best["pnl_per_unit"] / -worst["pnl_per_unit"], 2),
+           "max_notional": max_not, "n_paths": len(allp),
+           "paths": [{"pnl": x["pnl"], "story": x["story"], "max_notional": x["max_notional"]} for x in shown],
+           "fees": {"maker": FEE_MAKER, "taker": FEE_TAKER, "slippage": SLIPPAGE}, "offset": plan.get("offset")}
     if leverage:
         res["leverage"] = leverage
         res["margin"] = round(max_not / leverage, 2)
         if account and res["margin"] > account:
             res["margin_warning"] = (f"At {leverage:g}x the largest position needs {res['margin']:,.0f} USDC of margin, "
                                      f"more than the {account:,.0f} account.")
-    res["steps"] = []
+    res["steps"], first = [], True
     for s in plan["steps"]:
         if s["kind"] == "entries":
-            res["steps"].append({"src": s["src"], "kind": "entries",
-                                 "orders": [{"price": o["price"], "qty": round(q * s["ratio"] * o["w"], dec)} for o in s["orders"]]})
+            res["steps"].append({"src": s["src"], "kind": "entries", "ratio": s["ratio"], "first": first,
+                                 "orders": [{"level": o["level"], "price": o["px"], "qty": round(q * s["ratio"] * o["w"], dec)} for o in s["orders"]]})
+            first = False
         else:
-            res["steps"].append({k: v for k, v in s.items()})
+            res["steps"].append({"src": s["src"], "kind": s["kind"], "level": s["level"], "price": s["px"], **({"pct": s["pct"]} if s["kind"] == "close" else {})})
+    res["target"] = {"level": plan["target_level"], "price": plan["target_px"], "zone": plan.get("target_zone")}
     return res
 
 
@@ -378,7 +457,7 @@ def size(plan, max_loss, account=None, leverage=None):
 def new_state(row_id, plan, sz, now_ms):
     st = {"id": row_id, "plan": plan, "q": sz["q"], "status": "active", "pos": 0.0, "cost": 0.0, "realized": 0.0,
           "fees": 0.0, "stop": None, "step": 0, "orders": [], "events": [], "last_t": now_ms - 60_000, "price": None,
-          "started_ms": now_ms, "fills": []}
+          "started_ms": now_ms, "fills": [], "base": None}
     arm(st, now_ms)
     return st
 
@@ -389,15 +468,21 @@ def arm(st, t):
     while st["step"] < len(plan["steps"]):
         s = plan["steps"][st["step"]]
         if s["kind"] == "entries":
+            if st["base"] is None:
+                ref, st["first_entry"] = st["q"], st["step"]
+            else:
+                ref = st["base"]
             for o in s["orders"]:
-                st["orders"].append({"price": o["price"], "qty": st["q"] * s["ratio"] * o["w"], "step": s["src"], "open": True, "from_t": t})
-            log(st, t, f"step {s['src']}: {len(s['orders'])} {plan['side']} limit orders placed at " + ", ".join(f"{o['price']:g}" for o in s["orders"]))
+                st["orders"].append({"price": o["px"], "level": o["level"], "qty": ref * s["ratio"] * o["w"], "step": s["src"],
+                                     "si": st["step"], "open": True, "from_t": t})
+            log(st, t, f"step {s['src']}: {len(s['orders'])} {plan['side']} limit orders placed at " + ", ".join(f"{o['px']:g}" for o in s["orders"])
+                + (f" (sized from step 1's filled {ref:.6g})" if st["base"] is not None else ""))
         elif s["kind"] == "stop":
             old = st["stop"]
-            st["stop"] = s["price"]
-            log(st, t, f"stop {'moved to' if old is not None else 'set at'} {s['price']:g}" + (f" (was {old:g})" if old is not None else ""))
+            st["stop"] = s["px"]
+            log(st, t, f"stop {'moved to' if old is not None else 'set at'} {s['px']:g}" + (f" (was {old:g})" if old is not None else ""))
         elif s["kind"] == "close":
-            log(st, t, f"waiting for {s['price']:g} to close {s['pct'] * 100:g}%")
+            log(st, t, f"waiting for {s['px']:g} to close {s['pct'] * 100:g}%")
             return
         st["step"] += 1
 
@@ -440,6 +525,8 @@ def candle(st, c):
         if sg * (adverse - o["price"]) <= 0:
             o["open"] = False
             _fill(st, t, True, o["qty"], o["price"], FEE_MAKER, f"step {o['step']} entry")
+            if o.get("si") == st.get("first_entry"):
+                st["base_filled"] = st.get("base_filled", 0.0) + o["qty"]
     # 2) stop
     if st["stop"] is not None and sg * (adverse - st["stop"]) <= 0:
         if st["pos"] > 0:
@@ -449,25 +536,29 @@ def candle(st, c):
         finish(st, t, "stopped", f"stop {st['stop']:g} reached")
         return
     # 3) target
-    if sg * (favour - plan["target"]) >= 0:
+    if sg * (favour - plan["target_px"]) >= 0:
         if st["pos"] > 0:
-            _fill(st, t, False, st["pos"], plan["target"], FEE_MAKER, "target")
-        finish(st, t, "done", f"target {plan['target']:g} reached")
+            _fill(st, t, False, st["pos"], plan["target_px"], FEE_MAKER, "target")
+        finish(st, t, "done", f"target {plan['target_px']:g} reached")
         return
     # 4) the waiting close step
     if st["step"] < len(plan["steps"]):
         s = plan["steps"][st["step"]]
-        if s["kind"] == "close" and sg * (favour - s["price"]) >= 0:
-            if st["pos"] > 0:
-                _fill(st, t, False, st["pos"] * s["pct"], s["price"], FEE_MAKER, f"step {s['src']}: {s['pct'] * 100:g}% close")
-            else:
-                log(st, t, f"step {s['src']}: {s['price']:g} reached with no position open")
+        if s["kind"] == "close" and sg * (favour - s["px"]) >= 0:
+            had = st["pos"] > 0
+            if had:
+                _fill(st, t, False, st["pos"] * s["pct"], s["px"], FEE_MAKER, f"step {s['src']}: {s['pct'] * 100:g}% close")
             if not plan.get("keep_unfilled"):
                 n = sum(1 for o in st["orders"] if o["open"])
                 for o in st["orders"]:
                     o["open"] = False
                 if n:
                     log(st, t, f"{n} unfilled earlier order{'s' if n > 1 else ''} cancelled")
+            if not had and not plan.get("continue_without_position"):
+                finish(st, t, "ended", f"step {s['src']}: {s['level']:g} reached with nothing to close, so the later steps do not run")
+                return
+            if st["base"] is None:                                 # later entry steps are sized from what step 1 filled
+                st["base"] = st.get("base_filled", 0.0) or (st["q"] if plan.get("continue_without_position") else 0.0)
             st["step"] += 1
             arm(st, t)
 
@@ -495,8 +586,9 @@ def summary(st):
     return {"status": st["status"], "price": st["price"], "pos": round(st["pos"], 8), "avg": avg, "stop": st["stop"],
             "realized": round(st["realized"], 2), "unrealized": round(unreal, 2), "fees": round(st["fees"], 2),
             "net": round(st["realized"] + unreal - st["fees"], 2),
-            "open_orders": [{"price": o["price"], "qty": o["qty"], "step": o["step"]} for o in st["orders"] if o["open"]],
-            "waiting": (lambda s: {"price": s["price"], "pct": s["pct"]} if s and s["kind"] == "close" else None)(
+            "open_orders": [{"price": o["price"], "level": o.get("level"), "qty": o["qty"], "step": o["step"]} for o in st["orders"] if o["open"]],
+            "target": st["plan"].get("target_px"),
+            "waiting": (lambda s: {"price": s["px"], "level": s["level"], "pct": s["pct"]} if s and s["kind"] == "close" else None)(
                 st["plan"]["steps"][st["step"]] if st["step"] < len(st["plan"]["steps"]) else None),
             "fills": st["fills"][-50:], "events": st["events"][-60:], "last_candle": st["last_t"]}
 
@@ -658,7 +750,7 @@ def tick(db, S, owner, now_ms, log_=print):
         st = S["plans"][rid]
         res = {"kind": "paper", "review": S["reviews"].get(rid), "paper": summary(st), "at": now_iso()}
         db.req("POST", "plan_results", {"plan_id": rid, "user_id": owner, "result": res})
-        if st["status"] in ("done", "stopped"):
+        if st["status"] in ("done", "stopped", "ended"):
             db.req("PATCH", f"trade_plans?id=eq.{rid}", {"status": st["status"]})
     return changed
 

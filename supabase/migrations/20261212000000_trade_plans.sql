@@ -31,7 +31,7 @@ create table if not exists public.trade_plans (
   leverage   numeric check (leverage is null or (leverage >= 1 and leverage <= 50)),
   mode       text not null default 'paper' check (mode = 'paper'),
   status     text not null default 'submitted' check (status in
-               ('submitted', 'review', 'rejected', 'confirmed', 'active', 'cancel_requested', 'cancelled', 'done', 'stopped')),
+               ('submitted', 'review', 'rejected', 'confirmed', 'active', 'cancel_requested', 'cancelled', 'done', 'stopped', 'ended')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -65,7 +65,7 @@ create policy "owner confirms or cancels" on public.trade_plans for update to au
 drop policy if exists "owner deletes finished plans" on public.trade_plans;
 create policy "owner deletes finished plans" on public.trade_plans for delete to authenticated
   using (user_id = (select auth.uid()) and (select public.plan_role()) = 'owner'
-         and status in ('submitted', 'review', 'rejected', 'cancelled', 'done', 'stopped'));
+         and status in ('submitted', 'review', 'rejected', 'cancelled', 'done', 'stopped', 'ended'));
 drop policy if exists "owner reads results" on public.plan_results;
 create policy "owner reads results" on public.plan_results for select to authenticated
   using (user_id = (select auth.uid()) and (select public.plan_role()) = 'owner');

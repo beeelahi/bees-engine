@@ -5724,7 +5724,7 @@ const PL = { timer: null, busy: false };
 const plEl = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
 const plPx = v => isNum(v) ? v.toLocaleString("en-US", { maximumFractionDigits: v >= 1000 ? 1 : 4 }) : "—";
 const PL_STATUS = { submitted: ["Reading…", "wait"], review: ["Review and confirm", "wait"], rejected: ["Not understood", "bad"], confirmed: ["Starting…", "wait"],
-  active: ["Running on paper", "ok"], cancel_requested: ["Cancelling…", "wait"], cancelled: ["Cancelled", ""], done: ["Target reached", "ok"], stopped: ["Stopped out", "bad"] };
+  active: ["Running on paper", "ok"], cancel_requested: ["Cancelling…", "wait"], cancelled: ["Cancelled", ""], done: ["Target reached", "ok"], stopped: ["Stopped out", "bad"], ended: ["Ended: condition not met", ""] };
 function renderPlans() {
   clearInterval(PL.timer); PL.timer = null;
   const gate = $("#plGate"), form = $("#plForm");
@@ -5778,14 +5778,18 @@ function paintPlans(list, res) {
       if (z.margin_warning) card.append(plEl("p", "neg", z.margin_warning));
       const orders = []; let n = 0;
       (z.steps || []).forEach(s => {
-        if (s.kind === "entries") s.orders.forEach(o => orders.push([`Step ${s.src}`, `${plan.side === "short" ? "Sell" : "Buy"} limit`, plPx(o.price), String(o.qty)]));
-        else if (s.kind === "stop") orders.push([`Step ${s.src}`, n++ ? "Stop moves to" : "Stop-loss (all)", plPx(s.price), "all"]);
-        else if (s.kind === "close") orders.push([`Step ${s.src}`, `Close ${Math.round(s.pct * 100)}% (then the next step starts${plan.keep_unfilled ? "" : "; unfilled earlier orders are cancelled"})`, plPx(s.price), "—"]);
+        if (s.kind === "entries") s.orders.forEach(o => orders.push([`Step ${s.src}`, `${plan.side === "short" ? "Sell" : "Buy"} limit` + (s.first ? "" : ` (${Math.round(s.ratio * 100)}% of what step 1 filled; shown if it filled fully)`), plPx(o.level), td(plPx(o.price), "num"), String(o.qty)]));
+        else if (s.kind === "stop") orders.push([`Step ${s.src}`, n++ ? "Stop moves to" : "Stop-loss (all)", plPx(s.level), td(plPx(s.price), "num"), "all"]);
+        else if (s.kind === "close") orders.push([`Step ${s.src}`, `Close ${Math.round(s.pct * 100)}%, then the next step starts` + (plan.continue_without_position ? "" : " (only if there was something to close; otherwise the plan ends)") + (plan.keep_unfilled ? "" : "; unfilled earlier orders are cancelled"), plPx(s.level), td(plPx(s.price), "num"), "—"]);
       });
-      orders.push(["End", "Target: close everything", plPx(plan.target), "all"]);
-      card.append(plEl("h4", "", "The orders"), plTable(["Step", "Order", "Price", "Size"], orders));
+      const tg = z.target || {};
+      orders.push(["End", "Target: close everything", tg.zone ? `${plPx(tg.zone[0])}–${plPx(tg.zone[1])}` : plPx(tg.level), td(plPx(tg.price), "num"), "all"]);
+      const off = z.offset || {}, offTxt = off.abs !== undefined ? plPx(off.abs) : (off.pct !== undefined ? off.pct + "%" : "0.1%");
+      card.append(plEl("h4", "", "The orders"), plTable(["Step", "Order", "Your level", "Order price", "Size"], orders),
+        plEl("p", "note", `Order prices sit ${offTxt} before your levels (entries, closes, target) so they fill as price gets there, and stops ${offTxt} beyond them. Change it with a line like "Offset: 0.05%" or "Offset: 20".`));
       card.append(plEl("h4", "", "Every way it can go (fees and slippage included)"),
-        plTable(["Result", "Path"], z.paths.map(p => [td(fUsd2(p.pnl), "num " + (p.pnl > 0 ? "pos" : p.pnl < 0 ? "neg" : "")), td(p.story.join(" → "))])));
+        plTable(["Result", "Path"], z.paths.map(p => [td(fUsd2(p.pnl), "num " + (p.pnl > 0 ? "pos" : p.pnl < 0 ? "neg" : "")), td(p.story.join(" → "))])),
+        plEl("p", "note", `${z.n_paths} paths were checked, including partial fills of each ladder; the table shows whole steps. The worst of all: ${(z.worst_story || []).join(" → ")}.`));
       card.append(plEl("p", "note", `Fees assumed: ${(z.fees.maker * 100).toFixed(2)}% per limit fill, ${(z.fees.taker * 100).toFixed(2)}% per stop or market close, plus ${(z.fees.slippage * 100).toFixed(2)}% slippage on stops. Paper fills: a limit fills at its price when a 1-minute candle trades through it; inside a candle the move against you is assumed to come first.`));
     }
     if (pp) {
@@ -5794,7 +5798,7 @@ function paintPlans(list, res) {
         plKpi("Realized", fUsd2(pp.realized), pp.realized > 0 ? "pos" : pp.realized < 0 ? "neg" : ""), plKpi("Open P&L", fUsd2(pp.unrealized), pp.unrealized > 0 ? "pos" : pp.unrealized < 0 ? "neg" : ""),
         plKpi("Fees", fUsd2(pp.fees)), plKpi("Net", fUsd2(pp.net), pp.net > 0 ? "pos" : pp.net < 0 ? "neg" : ""));
       card.append(plEl("h4", "", "Paper trade"), k);
-      if (pp.waiting) card.append(plEl("p", "note", `Waiting for ${plPx(pp.waiting.price)} to close ${Math.round(pp.waiting.pct * 100)}%.`));
+      if (pp.waiting) card.append(plEl("p", "note", `Waiting for ${plPx(pp.waiting.price)} (your ${plPx(pp.waiting.level)}) to close ${Math.round(pp.waiting.pct * 100)}%. Target order: ${plPx(pp.target)}.`));
       if (pp.open_orders && pp.open_orders.length) card.append(plTable(["Open order", "Price", "Size"], pp.open_orders.map(o => [`Step ${o.step} limit`, plPx(o.price), (+o.qty).toFixed(6)])));
       if (pp.events && pp.events.length) { const lg = plEl("div", "pl-log"); [...pp.events].reverse().forEach(e => lg.append(plEl("div", "", new Date(e.t).toLocaleString() + "  " + e.text))); card.append(plEl("h4", "", "What happened"), lg); }
       if (pp.last_candle) card.append(plEl("p", "note", "Last candle checked: " + new Date(pp.last_candle).toLocaleString() + (R ? " · updated " + new Date(R.updated_at).toLocaleTimeString() : "")));
@@ -5803,7 +5807,7 @@ function paintPlans(list, res) {
     if (row.status === "review" && plan) { const b = plEl("button", "btn primary", "Confirm and start on paper"); b.type = "button"; b.onclick = () => plSet(row.id, "confirmed", b); bar.append(b); }
     if (["review", "confirmed", "active"].includes(row.status)) { const b = plEl("button", "btn", row.status === "active" ? "Cancel (close at market)" : "Cancel"); b.type = "button";
       b.onclick = () => { if (row.status !== "active" || confirm("Close this paper position at the market price and stop the plan?")) plSet(row.id, "cancel_requested", b); }; bar.append(b); }
-    if (["submitted", "review", "rejected", "cancelled", "done", "stopped"].includes(row.status)) { const b = plEl("button", "btn", "Delete"); b.type = "button";
+    if (["submitted", "review", "rejected", "cancelled", "done", "stopped", "ended"].includes(row.status)) { const b = plEl("button", "btn", "Delete"); b.type = "button";
       b.onclick = async () => { if (!confirm("Delete this plan and its results?")) return; const { error } = await ME.sb.from("trade_plans").delete().eq("id", row.id); if (error) toast("Couldn't delete."); loadPlans(); }; bar.append(b); }
     if (row.status === "rejected" || row.status === "review") { const b = plEl("button", "btn", "Edit as a new plan"); b.type = "button"; b.onclick = () => { $("#plText").value = row.text; $("#plLoss").value = row.max_loss; $("#plText").focus(); window.scrollTo({ top: 0, behavior: "smooth" }); }; bar.append(b); }
     card.append(bar); box.append(card);
