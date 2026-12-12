@@ -558,6 +558,25 @@ a { color: var(--accent); } a:hover { color: var(--accent-2); }
 :root[data-theme="light"] .acct-btn.google { border-color: var(--line); }
 :root[data-theme="light"] .chip.neutral { background: var(--t2); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.pl-card .pl-top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.pl-pill { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--t3); color:var(--fg); }
+.pl-pill.ok { background:var(--up-soft); color:var(--up); } .pl-pill.bad { background:var(--down-soft); color:var(--down); } .pl-pill.wait { background:var(--warn-soft); color:var(--warn); }
+.pl-errs li { color:var(--down); } .pl-warns li { color:var(--warn); }
+.pl-read td:first-child { font-family:var(--font-num); color:var(--mute); max-width:420px; white-space:pre-wrap; word-break:break-word; }
+.pl-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:12px 0; }
+.pl-kpi { background:var(--t2); border-radius:var(--r); padding:10px 12px; } .pl-kpi b { display:block; font-size:18px; font-family:var(--font-num); margin-top:2px; }
+.pl-card th, .pl-card td { text-align:left; } .pl-card td.num { text-align:right; white-space:nowrap; }
+.pl-card td { white-space:normal; }
+@media (max-width: 640px) {
+  .pl-card .tbl-wrap { overflow:visible; max-height:none !important; }
+  .pl-card table, .pl-card tbody, .pl-card tr, .pl-card td { display:block; width:auto; }
+  .pl-card thead { display:none; }
+  .pl-card tr { padding:8px 0; border-bottom:1px solid var(--line); }
+  .pl-card td, .pl-card td.num { text-align:left; padding:1px 4px; border:0; }
+  .pl-read td:first-child { max-width:none; }
+}
+.pl-log { max-height:260px; overflow:auto; font-family:var(--font-num); font-size:12.5px; line-height:1.6; }
 </style>
 
 <header class="top" id="top">
@@ -1695,6 +1714,24 @@ a { color: var(--accent); } a:hover { color: var(--accent-2); }
         </details>
       </div>
     </div>
+  </section>
+
+  <section class="view" id="v-plans" hidden>
+    <div class="card">
+      <div class="card-head"><h2>Trade plans</h2><span class="note">paper trading on live prices, no real orders</span></div>
+      <p class="note" id="plIntro">Write your plan the way you would send it to a trader. The engine reads it within about 10 seconds and shows, line by line, how it understood it, then sizes it so the worst way the plan can unfold loses no more than the amount you set. Nothing runs until you confirm. Prices: Hyperliquid, closed 1-minute candles (BTC, ETH, SOL, NAS100 as XYZ100, gold as GOLD).</p>
+      <div id="plGate" class="note" hidden></div>
+      <div id="plForm">
+        <textarea id="plText" class="search" rows="12" maxlength="8000" spellcheck="false" style="width:100%;font-family:var(--font-num);line-height:1.5" aria-label="Your trade plan" placeholder="BTC&#10;CMP: 47650&#10;Step 1:&#10;Short between:&#10;47800 (25%)&#10;48400 (50%)&#10;48600 (25%)&#10;Stoploss: 49600&#10;Step 2: Square 50% at 43,600&#10;Step 3: Short again&#10;45400 (25%)&#10;45800 (50%)&#10;46500 (25%)&#10;Move stoploss to: 48,500&#10;Target: 40,200"></textarea>
+        <div class="controls" style="margin-top:10px;gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <div class="acct-field" style="margin:0"><label for="plLoss">Most I am willing to lose on this plan (USD)</label><input id="plLoss" class="search" type="number" min="1" step="1" inputmode="decimal" style="width:200px" placeholder="e.g. 1000"></div>
+          <div class="acct-field" style="margin:0"><label for="plAcct">Paper account (USDC)</label><input id="plAcct" class="search" type="number" min="1" step="1" value="10000" style="width:150px"></div>
+          <div class="acct-field" style="margin:0"><label for="plLev">Leverage</label><input id="plLev" class="search" type="number" min="1" max="50" step="1" value="5" style="width:90px"></div>
+          <button class="btn primary" id="plSend" type="button">Read my plan</button><span class="note" id="plMsg" role="status"></span>
+        </div>
+      </div>
+    </div>
+    <div id="plList"></div>
   </section>
 
   <section class="view" id="v-pair" hidden>
@@ -5268,7 +5305,7 @@ function renderBot() {
 const fUsd2 = v => isNum(v) ? (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
 
 // ---------- routing + controls
-const VIEWS = ["me", "overview", "world", "coins", "bot", "strategies", "mmbee", "ma", "stf", "lab", "highlights", "screener", "watchlist", "signals", "listings", "stocks", "pair"];
+const VIEWS = ["me", "plans", "overview", "world", "coins", "bot", "strategies", "mmbee", "ma", "stf", "lab", "highlights", "screener", "watchlist", "signals", "listings", "stocks", "pair"];
 // sub-sections inside a tab (#bot/record, #signals/library ...); old tab names still open the right place
 const SUBS = { stf: ["15m", "1h", "4h"], bot: ["portfolio", "each", "record", "fade"], signals: ["latest", "library"], mmbee: ["bots", "live", "livu", "backtest"], stocks: ["basket", "onchain", "binance"] };
 const ALIAS = { top50: ["overview", "t50"], record: ["bot", "record"], library: ["signals", "library"] };
@@ -5295,7 +5332,7 @@ function show(v) {
     if (["1h", "4h", "1d", "1w", "1M"].includes(parts[2])) S.pairTf = parts[2]; v = "pair"; }
   if (!VIEWS.includes(v)) v = "overview"; VIEWS.forEach(x => { $("#v-" + x).hidden = x !== v; });
   setGroupNav(v);
-  ({ me: () => { renderMe(); if (!ME.user && AUTH) setTimeout(() => openAuth("signin", "Sign in to see your dashboard."), 50); }, overview: () => { renderOverview(); renderCaps("capsOv"); renderSectors(); renderTop50(); if (focus === "t50") setTimeout(() => $("#t50Card").scrollIntoView({ behavior: "smooth", block: "start" }), 150); },
+  ({ plans: renderPlans, me: () => { renderMe(); if (!ME.user && AUTH) setTimeout(() => openAuth("signin", "Sign in to see your dashboard."), 50); }, overview: () => { renderOverview(); renderCaps("capsOv"); renderSectors(); renderTop50(); if (focus === "t50") setTimeout(() => $("#t50Card").scrollIntoView({ behavior: "smooth", block: "start" }), 150); },
     bot: () => { $("#botNavFade").hidden = !S.p4; subCounts(); setSub("bot", S.sub.bot); }, mmbee: () => { renderMMHead(); setSub("mmbee", S.sub.mmbee); }, lab: renderLab, ma: renderMA, stf: () => setSub("stf", S.sub.stf), highlights: renderHighlights, screener: renderScreener, watchlist: renderWatch,
     signals: () => { subCounts(); setSub("signals", S.sub.signals); }, listings: renderListings, strategies: renderStrategies, stocks: () => setSub("stocks", S.sub.stocks), pair: renderPair, world: () => { renderWorld(); renderCaps("capsWx"); }, coins: renderCoins })[v](); }
 function subCounts() {
@@ -5309,17 +5346,17 @@ function subCounts() {
 }
 // ---------- Back: return to the exact spot you clicked from (same page, same row), with the button or the browser
 // sections: the top bar shows six; each section's pages appear as pills under it (every old link still works)
-const GROUPS = [["me", "★ My dashboard", [["me", "My dashboard"]]], ["overview", "Home", [["overview", "Home"]]],
+const GROUPS = [["me", "★ My dashboard", [["me", "My dashboard"], ["plans", "Trade plans"]]], ["overview", "Home", [["overview", "Home"]]],
   ["markets", "Markets", [["world", "World"], ["stocks", "Stocks"]]],
   ["coins", "Coins", [["coins", "All coins"], ["screener", "Screener"], ["watchlist", "Watchlist"], ["listings", "New listings"]]],
   ["ideas", "Ideas", [["highlights", "Trade ideas"], ["ma", "Moving averages"], ["signals", "Signals"], ["lab", "Setup Lab"], ["stf", "STF HNS"]]],
   ["bots", "Bots", [["bot", "Trading bots"], ["strategies", "Strategies"], ["mmbee", "MM-Bee"]]], ["chart", "Chart", [["pair", "Pair chart"]]]];
 const groupOf = v => (GROUPS.find(g => g[2].some(x => x[0] === v)) || GROUPS[1]);
 function setGroupNav(v) {
-  const g = groupOf(v);
+  const g = groupOf(v), items = g[2].filter(x => x[0] !== "plans" || (typeof ME !== "undefined" && ME.planRole === "owner")), key = g[0] + ":" + items.length;
   $$("header nav.tabs a").forEach(a => a.setAttribute("aria-current", a.dataset.group === g[0] ? "page" : "false"));
-  const n = $("#gNav"); n.hidden = g[2].length < 2;
-  if (n.dataset.g !== g[0]) { n.dataset.g = g[0]; n.replaceChildren(...g[2].map(([id, label]) => { const a = document.createElement("a"); a.href = "#" + id; a.dataset.view = id; a.textContent = label; return a; })); }
+  const n = $("#gNav"); n.hidden = items.length < 2;
+  if (n.dataset.g !== key) { n.dataset.g = key; n.replaceChildren(...items.map(([id, label]) => { const a = document.createElement("a"); a.href = "#" + id; a.dataset.view = id; a.textContent = label; return a; })); }
   $$("#gNav a").forEach(a => a.setAttribute("aria-current", a.dataset.view === v ? "page" : "false"));
   [$('header nav.tabs a[aria-current="page"]'), $('#gNav a[aria-current="page"]')].forEach(keepInBar);
 }
@@ -5642,6 +5679,7 @@ async function loadMine() {
   const [p, w] = await Promise.all([ME.sb.from("profiles").select("display_name, settings, created_at").eq("id", ME.user.id).maybeSingle(), ME.sb.from("watchlist").select("symbol, note, position, created_at").order("position").order("created_at")]);
   ME.profile = p.data || { display_name: null, settings: {}, created_at: ME.user.created_at };
   ME.watch = new Map(((w.data) || []).map(x => [x.symbol, x]));
+  try { const r = await ME.sb.rpc("plan_role"); ME.planRole = r.error ? null : r.data; } catch (e) { ME.planRole = null; }   // trade plans: owner only
 }
 function paintAccount() {
   const on = !!ME.user; $("#signInBtn").hidden = !AUTH || on; $("#meBtn").hidden = !on; $("#navMe").hidden = !on; $("#pairStar").hidden = !AUTH;
@@ -5651,8 +5689,8 @@ function paintAccount() {
 async function setUser(u) {
   const was = ME.user && ME.user.id; ME.user = u || null;
   if (ME.user && ME.user.id !== was) { try { await loadMine(); } catch (e) { toast("Couldn't load your saved items. Refresh to try again."); } }
-  if (!ME.user) { ME.profile = null; ME.watch = new Map(); }
-  paintAccount();
+  if (!ME.user) { ME.profile = null; ME.watch = new Map(); ME.planRole = null; }
+  paintAccount(); setGroupNav(VIEWS.find(x => !$("#v-" + x).hidden) || "overview"); if (!$("#v-plans").hidden) renderPlans();
   if (ME.user && !was) { const st = (ME.profile && ME.profile.settings || {}).start; if (st && !location.hash.slice(1)) location.hash = st; }
 }
 function paintStar() { const b = $("#pairStar"); if (!b || !S.pair) return; const on = ME.watch.has(S.pair); b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "★ In my coins" : "☆ Add to my coins"; }
@@ -5679,6 +5717,113 @@ function coinNews(sym) {
   const last = S.ov && S.ov.last_date; S.sig.filter(x => x.symbol === sym && x.tf === "1d" && x.period_start === last).slice(0, 2).forEach(x => out.push([sigLabel(x.signal, x.direction), x.direction === "bullish" ? "up" : "down"]));
   return out;
 }
+// ---------- Trade plans (owner only, paper). The plan text goes to Supabase (own rows only); the server's plans engine
+// reads it, answers with how it understood every line and the sizing, and after "Confirm" runs it on paper. All text
+// from the database is shown with textContent only.
+const PL = { timer: null, busy: false };
+const plEl = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
+const plPx = v => isNum(v) ? v.toLocaleString("en-US", { maximumFractionDigits: v >= 1000 ? 1 : 4 }) : "—";
+const PL_STATUS = { submitted: ["Reading…", "wait"], review: ["Review and confirm", "wait"], rejected: ["Not understood", "bad"], confirmed: ["Starting…", "wait"],
+  active: ["Running on paper", "ok"], cancel_requested: ["Cancelling…", "wait"], cancelled: ["Cancelled", ""], done: ["Target reached", "ok"], stopped: ["Stopped out", "bad"] };
+function renderPlans() {
+  clearInterval(PL.timer); PL.timer = null;
+  const gate = $("#plGate"), form = $("#plForm");
+  if (!AUTH) { gate.hidden = false; gate.textContent = "Accounts are not switched on for this site."; form.hidden = true; $("#plList").replaceChildren(); return; }
+  if (!ME.user) { gate.hidden = false; gate.textContent = "Sign in to use trade plans."; form.hidden = true; $("#plList").replaceChildren(); setTimeout(() => openAuth("signin", "Sign in to use trade plans."), 50); return; }
+  if (ME.planRole !== "owner") { gate.hidden = false; gate.textContent = "Trade plans are available to the dashboard owner only."; form.hidden = true; $("#plList").replaceChildren(); return; }
+  gate.hidden = true; form.hidden = false;
+  loadPlans(); PL.timer = setInterval(() => { if ($("#v-plans").hidden) { clearInterval(PL.timer); PL.timer = null; return; } loadPlans(); }, 8000);
+}
+async function loadPlans() {
+  if (PL.busy) return; PL.busy = true;
+  try {
+    const p = await ME.sb.from("trade_plans").select("id, text, max_loss, account, leverage, status, created_at").order("created_at", { ascending: false }).limit(30);
+    if (p.error) throw p.error;
+    const ids = (p.data || []).map(x => x.id);
+    const r = ids.length ? await ME.sb.from("plan_results").select("plan_id, result, updated_at").in("plan_id", ids) : { data: [] };
+    if (r.error) throw r.error;
+    const res = new Map((r.data || []).map(x => [x.plan_id, x]));
+    paintPlans(p.data || [], res);
+  } catch (e) { $("#plMsg").textContent = "Couldn't load your plans: " + String((e && e.message) || e).slice(0, 120); }
+  finally { PL.busy = false; }
+}
+function plTable(head, rows) {
+  const w = plEl("div", "tbl-wrap"), t = plEl("table"), th = plEl("thead"), tr = plEl("tr");
+  head.forEach(h => tr.append(plEl("th", "", h))); th.append(tr); t.append(th);
+  const tb = plEl("tbody"); rows.forEach(r => { const x = plEl("tr"); r.forEach(c => x.append(c instanceof Node ? c : td(String(c)))); tb.append(x); }); t.append(tb); w.append(t); return w;
+}
+function plKpi(label, value, cls) { const d = plEl("div", "pl-kpi"); d.append(plEl("span", "note", label)); const b = plEl("b", cls || "", value); d.append(b); return d; }
+function paintPlans(list, res) {
+  const box = $("#plList"); box.replaceChildren();
+  if (!list.length) { const c = plEl("div", "card"); c.append(plEl("p", "note", "No plans yet. Write one above.")); box.append(c); return; }
+  list.forEach(row => {
+    const R = res.get(row.id), result = R && R.result || {}, rv = result.kind === "paper" ? result.review : result, pp = result.kind === "paper" ? result.paper : null;
+    const card = plEl("div", "card pl-card"), top = plEl("div", "pl-top"), st = PL_STATUS[row.status] || [row.status, ""];
+    const plan = rv && rv.plan;
+    top.append(plEl("h3", "", plan ? `${plan.market} ${plan.side}` : "Plan"), plEl("span", "pl-pill " + st[1], st[0]),
+      plEl("span", "note", new Date(row.created_at).toLocaleString() + " · max loss " + fUsd2(+row.max_loss) + " · paper"));
+    card.append(top);
+    const det = plEl("details"); det.append(plEl("summary", "note", "Your text")); det.append(plEl("pre", "note", row.text)); det.style.margin = "8px 0"; card.append(det);
+    if (rv && rv.errors && rv.errors.length) { const u = plEl("ul", "pl-errs"); rv.errors.forEach(x => u.append(plEl("li", "", x))); card.append(plEl("h4", "", "Problems (fix the text and send it again)"), u); }
+    if (rv && rv.warnings && rv.warnings.length) { const u = plEl("ul", "pl-warns"); rv.warnings.forEach(x => u.append(plEl("li", "", x))); card.append(plEl("h4", "", "Check these")); card.append(u); }
+    if (rv && rv.read && (row.status === "review" || row.status === "rejected")) {
+      const t = plTable(["Your line", "How it was read"], rv.read.map(([l, h]) => [td(l), td(h, /NOT UNDERSTOOD/.test(h) ? "neg" : "")])); t.classList.add("pl-read"); t.style.maxHeight = "360px"; card.append(t); }
+    const z = rv && rv.sizing;
+    if (z) {
+      const k = plEl("div", "pl-kpis");
+      k.append(plKpi("Size (step 1)", `${z.q} ${z.unit}`), plKpi("Worst case", fUsd2(z.worst), "neg"), plKpi("If everything goes right", fUsd2(z.best), "pos"),
+        plKpi("Reward : risk", isNum(z.reward_risk) ? z.reward_risk.toFixed(2) + " : 1" : "—"), plKpi("Largest position", fUsd2(z.max_notional)),
+        plKpi(`Margin at ${z.leverage || "—"}x`, isNum(z.margin) ? fUsd2(z.margin) : "—", z.margin_warning ? "neg" : ""));
+      card.append(k);
+      if (z.margin_warning) card.append(plEl("p", "neg", z.margin_warning));
+      const orders = []; let n = 0;
+      (z.steps || []).forEach(s => {
+        if (s.kind === "entries") s.orders.forEach(o => orders.push([`Step ${s.src}`, `${plan.side === "short" ? "Sell" : "Buy"} limit`, plPx(o.price), String(o.qty)]));
+        else if (s.kind === "stop") orders.push([`Step ${s.src}`, n++ ? "Stop moves to" : "Stop-loss (all)", plPx(s.price), "all"]);
+        else if (s.kind === "close") orders.push([`Step ${s.src}`, `Close ${Math.round(s.pct * 100)}% (then the next step starts${plan.keep_unfilled ? "" : "; unfilled earlier orders are cancelled"})`, plPx(s.price), "—"]);
+      });
+      orders.push(["End", "Target: close everything", plPx(plan.target), "all"]);
+      card.append(plEl("h4", "", "The orders"), plTable(["Step", "Order", "Price", "Size"], orders));
+      card.append(plEl("h4", "", "Every way it can go (fees and slippage included)"),
+        plTable(["Result", "Path"], z.paths.map(p => [td(fUsd2(p.pnl), "num " + (p.pnl > 0 ? "pos" : p.pnl < 0 ? "neg" : "")), td(p.story.join(" → "))])));
+      card.append(plEl("p", "note", `Fees assumed: ${(z.fees.maker * 100).toFixed(2)}% per limit fill, ${(z.fees.taker * 100).toFixed(2)}% per stop or market close, plus ${(z.fees.slippage * 100).toFixed(2)}% slippage on stops. Paper fills: a limit fills at its price when a 1-minute candle trades through it; inside a candle the move against you is assumed to come first.`));
+    }
+    if (pp) {
+      const k = plEl("div", "pl-kpis");
+      k.append(plKpi("Price", plPx(pp.price)), plKpi("Position", pp.pos ? `${(+pp.pos).toFixed(6)} @ ${plPx(pp.avg)}` : "flat"), plKpi("Stop", plPx(pp.stop)),
+        plKpi("Realized", fUsd2(pp.realized), pp.realized > 0 ? "pos" : pp.realized < 0 ? "neg" : ""), plKpi("Open P&L", fUsd2(pp.unrealized), pp.unrealized > 0 ? "pos" : pp.unrealized < 0 ? "neg" : ""),
+        plKpi("Fees", fUsd2(pp.fees)), plKpi("Net", fUsd2(pp.net), pp.net > 0 ? "pos" : pp.net < 0 ? "neg" : ""));
+      card.append(plEl("h4", "", "Paper trade"), k);
+      if (pp.waiting) card.append(plEl("p", "note", `Waiting for ${plPx(pp.waiting.price)} to close ${Math.round(pp.waiting.pct * 100)}%.`));
+      if (pp.open_orders && pp.open_orders.length) card.append(plTable(["Open order", "Price", "Size"], pp.open_orders.map(o => [`Step ${o.step} limit`, plPx(o.price), (+o.qty).toFixed(6)])));
+      if (pp.events && pp.events.length) { const lg = plEl("div", "pl-log"); [...pp.events].reverse().forEach(e => lg.append(plEl("div", "", new Date(e.t).toLocaleString() + "  " + e.text))); card.append(plEl("h4", "", "What happened"), lg); }
+      if (pp.last_candle) card.append(plEl("p", "note", "Last candle checked: " + new Date(pp.last_candle).toLocaleString() + (R ? " · updated " + new Date(R.updated_at).toLocaleTimeString() : "")));
+    }
+    const bar = plEl("div", "controls"); bar.style.marginTop = "12px"; bar.style.gap = "8px";
+    if (row.status === "review" && plan) { const b = plEl("button", "btn primary", "Confirm and start on paper"); b.type = "button"; b.onclick = () => plSet(row.id, "confirmed", b); bar.append(b); }
+    if (["review", "confirmed", "active"].includes(row.status)) { const b = plEl("button", "btn", row.status === "active" ? "Cancel (close at market)" : "Cancel"); b.type = "button";
+      b.onclick = () => { if (row.status !== "active" || confirm("Close this paper position at the market price and stop the plan?")) plSet(row.id, "cancel_requested", b); }; bar.append(b); }
+    if (["submitted", "review", "rejected", "cancelled", "done", "stopped"].includes(row.status)) { const b = plEl("button", "btn", "Delete"); b.type = "button";
+      b.onclick = async () => { if (!confirm("Delete this plan and its results?")) return; const { error } = await ME.sb.from("trade_plans").delete().eq("id", row.id); if (error) toast("Couldn't delete."); loadPlans(); }; bar.append(b); }
+    if (row.status === "rejected" || row.status === "review") { const b = plEl("button", "btn", "Edit as a new plan"); b.type = "button"; b.onclick = () => { $("#plText").value = row.text; $("#plLoss").value = row.max_loss; $("#plText").focus(); window.scrollTo({ top: 0, behavior: "smooth" }); }; bar.append(b); }
+    card.append(bar); box.append(card);
+  });
+}
+async function plSet(id, status, btn) {
+  btn.disabled = true; const { error } = await ME.sb.from("trade_plans").update({ status }).eq("id", id);
+  if (error) { toast("Couldn't update the plan."); btn.disabled = false; } else loadPlans();
+}
+$("#plSend").onclick = async () => {
+  const text = $("#plText").value.trim(), loss = +$("#plLoss").value, acct = +$("#plAcct").value || null, lev = +$("#plLev").value || null, m = $("#plMsg");
+  if (text.length < 10) { m.textContent = "Write the plan first."; return; }
+  if (!(loss > 0)) { m.textContent = "Set the most you are willing to lose on this plan."; $("#plLoss").focus(); return; }
+  if (lev && (lev < 1 || lev > 50)) { m.textContent = "Leverage must be between 1 and 50."; return; }
+  $("#plSend").disabled = true; m.textContent = "Sending…";
+  const { error } = await ME.sb.from("trade_plans").insert({ text, max_loss: loss, account: acct, leverage: lev });
+  $("#plSend").disabled = false;
+  if (error) { m.textContent = /limit/.test(error.message) ? "You have 200 plans: delete finished ones first." : "Couldn't send: " + error.message.slice(0, 120); return; }
+  m.textContent = "Sent. The engine reads it within about 10 seconds."; loadPlans();
+};
 function renderMe() {
   const guest = !ME.user;                // signed out: only an invitation, never account controls
   $$("#v-me > .card").forEach((c, k) => { c.hidden = guest && k > 0; });

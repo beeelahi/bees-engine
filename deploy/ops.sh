@@ -146,6 +146,21 @@ PY
   stf-ref)         timeout 200 python3 "$ROOT/research/stf_ref.py" 2>&1 | tail -n "$N" ;;
   stf-cases)       timeout 300 python3 "$ROOT/research/stf_cases.py" 2>&1 | tail -n "$N" ;;
   stf-symbols)     timeout 120 python3 "$ROOT/research/stf_symbols.py" 2>&1 | tail -n "$N" ;;
+  plans-probe)     timeout 60 python3 "$ROOT/bin/plans.py" --probe 2>&1 | tail -n "$N" ;;
+  plans-log)       echo "-- plans: $(systemctl is-active bees-plans.service)"; tail -n "$N" "$ROOT/logs/plans.log" 2>/dev/null ;;
+  plans-status)    echo "-- plans: $(systemctl is-active bees-plans.service); bot login saved: $([ -f "$ROOT/.plans_bot" ] && echo yes || echo no)"
+                   python3 - "$ROOT/data/plans_state.json" <<'PY' 2>&1 | tail -n "$N"
+import json, sys
+try:
+    S = json.load(open(sys.argv[1]))
+except Exception as e:
+    print("no state yet:", type(e).__name__); sys.exit()
+print("reviews:", len(S.get("reviews", {})))
+for rid, st in S.get("plans", {}).items():
+    print(rid[:8], st["plan"]["market"], st["plan"]["side"], st["status"], "pos", round(st["pos"], 6), "realized", round(st["realized"], 2),
+          "fees", round(st["fees"], 2), "stop", st["stop"], "last price", st["price"], "fills", len(st["fills"]))
+PY
+                   ;;
   stf-lab-log)     echo "-- lab: $(systemctl is-active bees-stf-lab.service)"; tail -n "$N" "$ROOT/logs/stf_lab.txt" 2>/dev/null ;;
   stf-log)         echo "-- timer: $(systemctl is-active bees-stf.timer) next: $(systemctl show bees-stf.timer -p NextElapseUSecRealtime --value)"
                    tail -n "$N" "$ROOT/logs/stf.log" 2>/dev/null; echo "-- backtest"; tail -n 20 "$ROOT/logs/stf_bt.txt" 2>/dev/null ;;
@@ -249,5 +264,5 @@ PY
   bee-tune-stop)   pf="$ROOT/logs/bee_tune.pid"; if [ -f "$pf" ] && kill -- -"$(cat "$pf")" 2>/dev/null; then echo "MM-Bee tuning study stopped"; else echo "no MM-Bee tuning study running"; fi; rm -f "$pf" ;;
   bee-tune-log)    tail -n "$N" "$ROOT/logs/bee_tune.txt" 2>/dev/null || echo "no MM-Bee tuning output yet" ;;
   bee-study-log)   tail -n "$N" "$ROOT/logs/bee_study.txt" 2>/dev/null || echo "no MM-Bee study output yet" ;;
-  *) echo "unknown command: $CMD"; echo "commands: status logs deploy-log mm-log health run-sync deploy rollback mm-start mm-stop mm-paper-start mm-paper-stop mm-paper-report mm-paper-data mm-paper-log trading-stop trading-resume carry-study shortlist-study calls-study study-log bee-study bee-study-log bee-tune bee-tune-stop bee-tune-log mm-preflight mm-plan mm-status live-drill world-probe world-refresh dns-check call-lab call-lab-log onchain-probe onchain-refresh strategy-lab strategy-lab-log zig-probe zig-status zig-refresh library-probe library-refresh library-status web-setup web-status publish-local publish-github ma-lab ma-lab-log root-key-saad root-keys root-login-keys root-login-off saad-user ssh-check token-check site-token-save stf-probe stf-case stf-status stf-reset stf-run stf-backtest stf-log stf-lab stf-lab-log stf-ref stf-cases stf-symbols telegram-test"; exit 2 ;;
+  *) echo "unknown command: $CMD"; echo "commands: status logs deploy-log mm-log health run-sync deploy rollback mm-start mm-stop mm-paper-start mm-paper-stop mm-paper-report mm-paper-data mm-paper-log trading-stop trading-resume carry-study shortlist-study calls-study study-log bee-study bee-study-log bee-tune bee-tune-stop bee-tune-log mm-preflight mm-plan mm-status live-drill world-probe world-refresh dns-check call-lab call-lab-log onchain-probe onchain-refresh strategy-lab strategy-lab-log zig-probe zig-status zig-refresh library-probe library-refresh library-status web-setup web-status publish-local publish-github ma-lab ma-lab-log root-key-saad root-keys root-login-keys root-login-off saad-user ssh-check token-check site-token-save stf-probe stf-case stf-status stf-reset stf-run stf-backtest stf-log stf-lab stf-lab-log stf-ref stf-cases stf-symbols plans-probe plans-log plans-status telegram-test"; exit 2 ;;
 esac

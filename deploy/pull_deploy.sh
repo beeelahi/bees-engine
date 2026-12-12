@@ -65,6 +65,11 @@ switch_to() {  # $1 = unpacked release dir, $2 = sha
   done
   if systemctl is-active --quiet bees-mm.service; then sudo -n systemctl restart bees-mm.service || true; fi
   if systemctl is-active --quiet bees-mm-paper.service; then sudo -n systemctl restart bees-mm-paper.service || true; fi
+  # trade plans (paper): always on; restarted on each release so new code runs (its state is on disk)
+  if [ -f /etc/systemd/system/bees-plans.service ]; then
+    if systemctl is-active --quiet bees-plans.service; then sudo -n systemctl restart bees-plans.service || true
+    else sudo -n systemctl enable --now bees-plans.service >/dev/null 2>&1 && echo "$(ts) enabled bees-plans.service" || echo "$(ts) could not enable bees-plans.service"; fi
+  fi
 }
 
 if [ "${1:-}" = "--rollback" ]; then

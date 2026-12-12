@@ -1,0 +1,22 @@
+[Unit]
+Description=Bee's Dashboard trade plans: reads Bilal's plans and runs them on paper (no real orders)
+After=network-online.target
+
+[Service]
+Type=simple
+User=bees
+WorkingDirectory=/home/bees/BinanceData
+ExecStart=/usr/bin/python3 -u /home/bees/BinanceData/bin/plans.py
+StandardOutput=append:/home/bees/BinanceData/logs/plans.log
+StandardError=inherit
+Restart=always
+RestartSec=30
+Nice=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/bees/BinanceData
+
+[Install]
+WantedBy=multi-user.target
