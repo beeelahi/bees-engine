@@ -51,6 +51,7 @@ BTSTATS = os.path.join(ROOT, "data", "stf_hns_backtest.json")
 
 INSTR = [("XAU", "Gold"), ("XAG", "Silver"), ("BTC", "Bitcoin"), ("ETH", "Ether"), ("SOL", "Solana")]
 SOURCES = {"XAU": [("fapi", "XAUUSDT"), ("spot", "PAXGUSDT")], "XAG": [("fapi", "XAGUSDT")],
+           "NAS100": [("fapi", "QQQUSDT")],   # Binance's QQQ TradFi perpetual: QQQ tracks the Nasdaq-100 (about 1/41 of US100)
            "BTC": [("spot", "BTCUSDT")], "ETH": [("spot", "ETHUSDT")], "SOL": [("spot", "SOLUSDT")]}
 SOURCE_NAME = {"fapi": "Binance USD-M perpetual", "spot": "Binance spot"}
 URL = {"spot": "https://api.binance.com/api/v3/klines", "fapi": "https://fapi.binance.com/fapi/v1/klines"}

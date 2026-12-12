@@ -14,8 +14,11 @@ S, HS = L.S, L.HS
 # (market, timeframe, head window from, to (UTC), what Bilal showed). Earlier cases (silver/gold Oct-Nov 2026) are
 # recorded in git history and the BEESELLS project notes.
 CASES = [
-    ("BTC", "1h", "2026-12-11 08:00", "2026-12-11 18:00", "BTC 1h inverse 10-12 Dec, head ~45,654"),
-    ("BTC", "15m", "2026-12-11 08:00", "2026-12-11 18:00", "BTC 15m inverse 10-12 Dec, head ~45,654"),
+    ("NAS100", "1h", "2026-12-03 00:00", "2026-12-04 08:00", "NAS100 1h top, head 3-4 Dec (~27,700 on US100), retesting now"),
+    ("NAS100", "15m", "2026-12-03 00:00", "2026-12-04 08:00", "NAS100 15m top, head 3-4 Dec"),
+    ("NAS100", "4h", "2026-12-03 00:00", "2026-12-04 08:00", "NAS100 4h top, head 3-4 Dec"),
+    ("NAS100", "1h", "2026-11-12 00:00", "2026-11-14 00:00", "NAS100 1h top, head 12-13 Nov (~28,600), pink rising neckline"),
+    ("NAS100", "1h", "2026-11-25 00:00", "2026-11-26 06:00", "NAS100 1h inverse, head 25 Nov (~25,000)"),
 ]
 
 
@@ -23,7 +26,9 @@ CASES = [
 # the extreme candle in its window, the neckline runs through the extremes between them (as the watcher draws it)
 LAYOUTS = [
     ("BTC", "1h", "inverse", ("2026-12-11 00:00", "2026-12-11 09:00"), ("2026-12-11 10:00", "2026-12-11 16:00"), ("2026-12-11 16:00", "2026-12-11 23:00"), "BTC 1h inverse 10-12 Dec as drawn"),
-    ("BTC", "15m", "inverse", ("2026-12-11 00:00", "2026-12-11 09:00"), ("2026-12-11 10:00", "2026-12-11 16:00"), ("2026-12-11 16:00", "2026-12-11 23:00"), "BTC 15m inverse 10-12 Dec as drawn"),
+    ("NAS100", "1h", "top", ("2026-12-01 00:00", "2026-12-02 23:00"), ("2026-12-03 00:00", "2026-12-04 08:00"), ("2026-12-09 12:00", "2026-12-10 23:00"), "NAS100 1h top 1-10 Dec as drawn"),
+    ("NAS100", "1h", "top", ("2026-11-09 00:00", "2026-11-11 00:00"), ("2026-11-12 00:00", "2026-11-14 00:00"), ("2026-11-18 12:00", "2026-11-19 23:00"), "NAS100 1h top 9-19 Nov as drawn"),
+    ("NAS100", "1h", "inverse", ("2026-11-24 00:00", "2026-11-24 23:00"), ("2026-11-25 00:00", "2026-11-26 06:00"), ("2026-11-26 06:00", "2026-11-27 23:00"), "NAS100 1h inverse 24-27 Nov as drawn"),
 ]
 
 
