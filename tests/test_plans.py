@@ -1,6 +1,8 @@
 """Trade plans: Bilal's plan text is read step by step, sized so the worst way it can unfold loses exactly the amount
 he set, and executed on paper candle by candle (adverse side first, limits at their price, stops with slippage)."""
+import json
 import os
+import tempfile
 import unittest
 
 from tests import _paths  # noqa: F401
@@ -111,3 +113,43 @@ class PaperTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StateFileTest(unittest.TestCase):
+    """The paper record is never silently overwritten: a damaged file is kept aside, a good one round-trips."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.dir.name, "plans_state.json")
+        self.logs = []
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_missing_file_is_a_quiet_fresh_start(self):
+        self.assertEqual(P.load_state(self.logs.append, self.path), {"plans": {}, "reviews": {}})
+        self.assertEqual(self.logs, [])
+
+    def test_round_trip(self):
+        S = {"plans": {"a": {"status": "active"}}, "reviews": {"a": {"hash": "x"}}}
+        P.save_state(S, self.path)
+        self.assertEqual(P.load_state(self.logs.append, self.path), S)
+        self.assertFalse(os.path.exists(self.path + ".tmp"))
+
+    def test_damaged_file_is_kept_aside(self):
+        for bad in ('{"plans": {"a": {"status": "act', '[1, 2]', '{"plans": []}'):
+            with open(self.path, "w") as f:
+                f.write(bad)
+            self.logs.clear()
+            self.assertEqual(P.load_state(self.logs.append, self.path), {"plans": {}, "reviews": {}})
+            kept = [n for n in os.listdir(self.dir.name) if n.startswith("plans_state.json.unreadable-")]
+            self.assertEqual(len(kept), 1, bad)
+            with open(os.path.join(self.dir.name, kept[0])) as f:
+                self.assertEqual(f.read(), bad)                     # the damaged record is intact, for recovery by hand
+            self.assertFalse(os.path.exists(self.path))
+            self.assertTrue(any("kept as" in m for m in self.logs))
+            os.remove(os.path.join(self.dir.name, kept[0]))
+            P.save_state({"plans": {}, "reviews": {}}, self.path)  # the next save no longer touches the old record
+            with open(self.path) as f:
+                self.assertEqual(json.load(f), {"plans": {}, "reviews": {}})
+            os.remove(self.path)
