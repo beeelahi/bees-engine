@@ -1,12 +1,12 @@
 """
 STF HNS: head-and-shoulders tops and inverse (bottoms) on short timeframes (15 minutes, 1 hour, 4 hours) for NAS100,
-gold, BTC, ETH and SOL (Python 3.9 stdlib only). Runs every 5 minutes on its own timer (bees-stf.timer).
+gold, silver, BTC, ETH and SOL (Python 3.9 stdlib only). Runs every 5 minutes on its own timer (bees-stf.timer).
 
 What it does each run
   * fetches the latest CLOSED candles (the candle still forming is never used) for every instrument and timeframe:
       gold    XAU  Binance XAUUSDT perpetual (falls back to PAXGUSDT spot, a gold-backed token, if it is unavailable)
       NAS100  NAS100  Binance QQQUSDT TradFi perpetual (QQQ tracks the Nasdaq-100 at about 1/41 of US100's price)
-      silver  XAG  Binance XAGUSDT perpetual (research only since 12 Dec 2026)
+      silver  XAG  Binance XAGUSDT perpetual (watched live again from 14 Dec 2026, Bilal's request)
       BTC/ETH/SOL  Binance spot USDT pairs
   * finds patterns with the dashboard's own detector (bin/hs.py, the one behind the daily patterns), with swing sizes
     P = 5 and 10 candles and continuation patterns included (a top that forms after a fall, like a bearish flag),
@@ -50,8 +50,9 @@ EXAMPLES = os.path.join(ROOT, "web_export", "stf_examples.json")
 STATE = os.path.join(ROOT, "data", "stf_hns_state.json")
 BTSTATS = os.path.join(ROOT, "data", "stf_hns_backtest.json")
 
-# Bilal's five markets (12 Dec 2026): NAS100, gold, BTC, ETH, SOL. Silver stays in SOURCES for research only.
-INSTR = [("NAS100", "NAS100"), ("XAU", "Gold"), ("BTC", "Bitcoin"), ("ETH", "Ether"), ("SOL", "Solana")]
+# Bilal's markets: NAS100, gold, BTC, ETH, SOL (12 Dec 2026), plus silver (14 Dec 2026, his request: track every
+# silver top and inverse too).
+INSTR = [("NAS100", "NAS100"), ("XAU", "Gold"), ("XAG", "Silver"), ("BTC", "Bitcoin"), ("ETH", "Ether"), ("SOL", "Solana")]
 SOURCES = {"XAU": [("fapi", "XAUUSDT"), ("spot", "PAXGUSDT")], "XAG": [("fapi", "XAGUSDT")],
            "NAS100": [("fapi", "QQQUSDT")],   # Binance's QQQ TradFi perpetual: QQQ tracks the Nasdaq-100 (about 1/41 of US100)
            "BTC": [("spot", "BTCUSDT")], "ETH": [("spot", "ETHUSDT")], "SOL": [("spot", "SOLUSDT")]}

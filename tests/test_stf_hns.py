@@ -100,7 +100,7 @@ class RunTest(unittest.TestCase):
         S.send_alerts = lambda evs, log=print: sent.append(len(evs)) or 0
         out = S.run(log=lambda *a: None)
         self.assertEqual(sent, [])                               # the first run only learns the current state
-        self.assertEqual(len(out["instruments"]), 5)
+        self.assertEqual(len(out["instruments"]), 6)
         self.assertEqual(set(out["series"]["XAU"]), {"15m", "1h", "4h"})
         self.assertTrue(os.path.exists(S.OUT) and os.path.exists(S.STATE))
         S.run(log=lambda *a: None)
