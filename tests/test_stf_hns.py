@@ -105,10 +105,27 @@ class RunTest(unittest.TestCase):
         out = S.run(log=lambda *a: None)
         self.assertEqual(sent, [])                               # the first run only learns the current state
         self.assertEqual(len(out["instruments"]), 6)
-        self.assertEqual(set(out["series"]["XAU"]), {"15m", "1h", "4h"})
+        self.assertEqual(set(out["series"]["XAU"]), {"15m", "1h", "4h", "1d"})
         self.assertTrue(os.path.exists(S.OUT) and os.path.exists(S.STATE))
         S.run(log=lambda *a: None)
         self.assertEqual(len(sent), 1)                           # later runs do send (here: an empty batch)
+
+    def test_a_timeframe_added_later_is_learnt_silently(self):
+        d, M = tempfile.mkdtemp(), S.MINE
+        mine, state = (M.OUT, M.STATE, M.CFG), {"since": "2026-11-23T00:00:00Z", "patterns": {}, "events": []}
+        self.addCleanup(lambda: [setattr(M, k, v) for k, v in zip(("OUT", "STATE", "CFG"), mine)])
+        M.OUT, M.STATE, M.CFG = (os.path.join(d, x) for x in ("mo.json", "ms.json", "none.json"))
+        S.OUT, S.STATE, S.BTSTATS = (os.path.join(d, x) for x in ("o.json", "s.json", "b.json"))
+        S.save_json(S.STATE, state)
+        t, o, h, l, c = series([110 + (k % 9) * 0.05 for k in range(300)] + [100 + x * 0.1 for x in path(TOP + [84, 82])])
+        S.source_for, S.klines = (lambda code, log=print: ("spot", code)), (lambda *a, **k: list(zip(t, o, h, l, c)))
+        sent = []
+        S.send_alerts = lambda evs, log=print, text=None: sent.extend(evs) or 0
+        out = S.run(log=lambda *a: None)
+        self.assertEqual({e["tf"] for e in sent}, {"15m", "1h", "4h"})      # the daily pattern is there, but no alert
+        self.assertTrue([r for r in out["active"] if r["tf"] == "1d" and r["status"] == "broken"])
+        daily = [e for e in S.load_state()["patterns"].values() if e["tf"] == "1d"]
+        self.assertTrue(daily and all(e["backfill"] for e in daily))
 
 
 if __name__ == "__main__":

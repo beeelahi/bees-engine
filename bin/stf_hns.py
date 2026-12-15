@@ -1,5 +1,5 @@
 """
-STF HNS: head-and-shoulders tops and inverse (bottoms) on short timeframes (15 minutes, 1 hour, 4 hours) for NAS100,
+STF HNS: head-and-shoulders tops and inverse (bottoms) on short timeframes (15 minutes, 1 hour, 4 hours; daily from 15 Dec 2026) for NAS100,
 gold, silver, BTC, ETH and SOL (Python 3.9 stdlib only). Runs every 5 minutes on its own timer (bees-stf.timer).
 
 What it does each run
@@ -59,8 +59,9 @@ SOURCES = {"XAU": [("fapi", "XAUUSDT"), ("spot", "PAXGUSDT")], "XAG": [("fapi", 
            "BTC": [("spot", "BTCUSDT")], "ETH": [("spot", "ETHUSDT")], "SOL": [("spot", "SOLUSDT")]}
 SOURCE_NAME = {"fapi": "Binance USD-M perpetual", "spot": "Binance spot"}
 URL = {"spot": "https://api.binance.com/api/v3/klines", "fapi": "https://fapi.binance.com/fapi/v1/klines"}
-TFS = {"15m": 900_000, "1h": 3_600_000, "4h": 14_400_000}
+TFS = {"15m": 900_000, "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}
 LIMIT = 1000                 # candles fetched per series each run
+MIN_BARS = {"1d": 120}       # fewest candles to scan a series (default 300): NAS100, gold and silver have under 1 year of days
 P_SIZES = (5, 10)
 SPAN = 200                   # longest pattern (left shoulder to right shoulder), candles
 # Short-timeframe shape limits (daily page: 0.2 and 0.5). Intraday heads are often flatter: the gold 15-minute top of
@@ -93,7 +94,7 @@ HEAD_CLOSE = True            # the head is a real peak, not a one-candle wick: i
                              # the shoulders' closes too
 TURN_MIN = 0.25              # a right shoulder still forming has turned: price came back at least 25% of its depth
 CHART_BARS = 240             # candles per series sent to the page
-BT_BARS = {"15m": 35000, "1h": 26000, "4h": 6600}  # backtest history: about 1 year, 3 years, 3 years
+BT_BARS = {"15m": 35000, "1h": 26000, "4h": 6600, "1d": 3000}  # about 1, 3, 3 and 8 years
 STAGE = {"forming": 0, "near_neckline": 1, "pattern": 1, "broken": 2, "retest": 3, "after_break": 3}
 LABEL = {"forming": "Right shoulder forming", "pattern": "Pattern complete", "near_neckline": "Near the neckline",
          "broken": "Neckline broken", "retest": "Retesting the neckline", "after_break": "Broken, under way",
@@ -472,7 +473,7 @@ def record(S):
     """Forward record of settled patterns that broke their neckline: how many reached the target vs failed."""
     out = {}
     for tf in TFS:
-        done = [e for e in S["patterns"].values() if e["tf"] == tf and not e.get("open") and any(x[0] == "broken" for x in e["stages"])]
+        done = [e for e in S["patterns"].values() if e["tf"] == tf and not e.get("open") and not e.get("backfill") and any(x[0] == "broken" for x in e["stages"])]
         hit = sum(1 for e in done if e.get("outcome") == "target")
         fail = sum(1 for e in done if e.get("outcome") == "failed")
         out[tf] = {"settled": len(done), "target": hit, "failed": fail, "expired": len(done) - hit - fail,
@@ -670,7 +671,7 @@ def backtest(log=print, strict=False):
 
 
 # ------------------------------------------------------------------ alerts
-TF_NAME = {"15m": "15-min", "1h": "1-hour", "4h": "4-hour"}
+TF_NAME = {"15m": "15-min", "1h": "1-hour", "4h": "4-hour", "1d": "daily"}
 
 
 def fmt(x):
@@ -726,6 +727,10 @@ def run(log=print, now=None):
     S = load_state()
     first_run = S["since"] is None
     S["since"] = S["since"] or now_s
+    # a timeframe added later starts like a first run: what is already under way is learnt, not alerted, and stays out
+    # of the live record (it was not seen before its break)
+    tf_since = S.setdefault("tf_since", {} if first_run else {tf: S["since"] for tf in ("15m", "1h", "4h")})
+    new_tfs = [tf for tf in TFS if tf not in tf_since]
     out = {"generated_utc": now_s, "instruments": [], "tfs": list(TFS), "series": {}, "active": [], "labels": LABEL,
            "rules": {"p_sizes": list(P_SIZES), "span": SPAN, "near": HS.NEAR, "fail": HS.FAIL, "max_wait": HS.MAX_WAIT,
                      "max_age": HS.MAX_AGE, "retest": HS.RETEST,
@@ -745,7 +750,7 @@ def run(log=print, now=None):
             except Exception as e:  # noqa: BLE001
                 problems.append(f"{code} {tf}: {type(e).__name__}")
                 continue
-            if len(rows) < 300:
+            if len(rows) < MIN_BARS.get(tf, 300):
                 problems.append(f"{code} {tf}: only {len(rows)} candles")
                 continue
             candles[code, tf] = rows
@@ -753,6 +758,11 @@ def run(log=print, now=None):
             with rules(tf):
                 active = scan(t, o, h, l, c)
                 evs = update_log(S, code, tf, t, o, h, l, c, active, now_s)
+            if tf in new_tfs:
+                tf_since[tf] = now_s
+                for k in {x["key"] for x in evs if x["status"] not in ("forming", "near_neckline")}:
+                    S["patterns"][k]["backfill"] = True
+                evs = [] if not first_run else evs
             new_events += evs
             out["active"] += [row(code, tf, t, o, h, l, c, p, s_) for p, s_ in active]
             out["series"].setdefault(code, {})[tf] = {"last_ms": t[-1], "close": c[-1],
@@ -764,7 +774,7 @@ def run(log=print, now=None):
         del S["patterns"][k]
     save_json(STATE, S)
     order = {"retest": 0, "broken": 1, "near_neckline": 2, "forming": 3, "pattern": 4, "after_break": 5}
-    tfo = {"15m": 0, "1h": 1, "4h": 2}
+    tfo = {tf: k for k, tf in enumerate(TFS)}
     out["active"].sort(key=lambda r: (order.get(r["status"], 9), tfo[r["tf"]], r["inst"]))
     out["events"] = S["events"][-300:][::-1]
     out["record"] = {"since": S["since"], "by_tf": record(S)}

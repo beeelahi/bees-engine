@@ -1,5 +1,5 @@
 [Unit]
-Description=Bee's Dashboard STF HNS: head and shoulders on 15m / 1h / 4h for gold, silver, BTC, ETH, SOL
+Description=Bee's Dashboard STF HNS: head and shoulders on 15m / 1h / 4h / daily for gold, silver, BTC, ETH, SOL
 After=network-online.target
 
 [Service]
