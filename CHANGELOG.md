@@ -5,6 +5,8 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- STF HNS on volatile US stocks (Bilal, 15 Dec): separate sub-tabs, never mixed with his six markets, for the 20 most volatile of the 40 most traded Binance stock perpetuals whose company is in the Nasdaq-100, S&P 500 or Dow (chosen by rule every week, bin/stf_stocks.py). Same watcher and rules, its own log, no Telegram alerts.
+- The live record now leaves out any pattern that had already broken when its market or timeframe was added.
 - STF HNS also watches the daily chart (Bilal, 15 Dec), next to 15m, 1h and 4h: same shape rules as 1h and 4h, page tab, alerts and replayed history. Daily patterns already under way on the first run are shown but not alerted or counted.
 - Bee's own patterns (Bilal, 15 Dec): the head and shoulders he draws by eye (bin/my_hns.json) are followed on the STF HNS page until the target or the right shoulder is hit (bin/my_hns.py, every 5 minutes, Telegram on each change). Only patterns recorded before their outcome count in the score; those shown afterwards are listed but not counted.
 - STF HNS watches silver again (Bilal, 14 Dec): XAG (Binance XAGUSDT perpetual) joins NAS100, gold, BTC, ETH and SOL on 15m, 1h and 4h, with the same per-timeframe rules, page cards and Telegram alerts.

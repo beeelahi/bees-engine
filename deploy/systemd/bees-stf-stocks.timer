@@ -1,0 +1,9 @@
+[Unit]
+Description=STF HNS on stocks every 15 minutes, between the main watcher's runs
+
+[Timer]
+OnCalendar=*-*-* *:02/15:20 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

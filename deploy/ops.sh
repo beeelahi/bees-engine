@@ -63,7 +63,7 @@ case "$CMD" in
     stale=""; now=$(date +%s)
     for f in "$ROOT"/web_export/*.json; do
       [ -f "$f" ] || continue; n=$(basename "$f"); lim=93600
-      case "$n" in ma_lab.json|ma_summary.json) lim=21600 ;; stf_hns.json) lim=1800 ;; esac
+      case "$n" in ma_lab.json|ma_summary.json) lim=21600 ;; stf_hns.json) lim=1800 ;; stf_stocks.json) lim=5400 ;; esac
       a=$(( now - $(stat -c %Y "$f") )); [ "$a" -gt "$lim" ] && stale="$stale $n($((a / 3600))h)"
     done
     [ -z "$stale" ] || { echo "UNHEALTHY: stale data files:$stale"; exit 1; }

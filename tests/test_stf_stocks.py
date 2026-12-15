@@ -1,0 +1,93 @@
+"""Volatile-stocks watcher: the list is chosen by rule (index member, history, volume, then volatility), never from a
+doubtful source, and the run never touches the six main markets' files or sends Telegram."""
+import json
+import os
+import tempfile
+import unittest
+
+from tests import _paths  # noqa: F401
+import stf_stocks as K
+
+S, DAY = K.S, K.DAY
+NOW = 1_797_000_000
+TODAY = NOW * 1000
+
+
+def days(n, vol, rng):
+    """n full days closing at 100 with a daily range of rng %."""
+    return [(TODAY - (n - k) * DAY - 1, 100, 100 + rng / 2, 100 - rng / 2, 100, vol / 100) for k in range(n)]
+
+
+def reply(names):
+    return 200, json.dumps({"data": [{"s": "X:" + n, "d": [n, n + " Inc"]} for n in names]})
+
+
+class ChooseTest(unittest.TestCase):
+    def test_rules_in_order(self):
+        perp = {f"S{i}": f"S{i}USDT" for i in range(60)}
+        perp.update(FUND="FUNDUSDT", NEW="NEWUSDT", BRKB="BRKBUSDT")
+        member = {K.norm(x): (x, ["S&P 500"]) for x in perp if x != "FUND"}
+        # volume falls and volatility rises with the number: S40..S59 are the most volatile but too thin
+        data = {f"S{i}USDT": days(30, 1e9 - i * 1e7, 1 + i * 0.1) for i in range(60)}
+        data.update(NEWUSDT=days(29, 9e9, 50), BRKBUSDT=days(30, 1, 1), FUNDUSDT=days(30, 9e9, 60))
+        L = K.choose(perp, member, data.get, TODAY, log=lambda *a: None)
+        self.assertEqual([p["code"] for p in L["picks"]], [f"S{i}" for i in range(39, 19, -1)])
+        self.assertEqual(L["counts"], {"perps": 63, "in_index": 62, "too_new": 1})
+        self.assertAlmostEqual(L["picks"][0]["range_pct"], 4.9)
+
+    def test_todays_unfinished_candle_is_ignored(self):
+        d = days(30, 1e8, 2)
+        self.assertEqual(K.measure(d + [(TODAY - 1000, 100, 200, 50, 100, 9e9)], TODAY), K.measure(d, TODAY))
+
+    def test_only_live_stock_futures(self):
+        s = dict(baseAsset="A", symbol="AUSDT", contractType="TRADIFI_PERPETUAL", underlyingType="EQUITY", status="TRADING", quoteAsset="USDT")
+        info = {"symbols": [s, dict(s, baseAsset="XAU", underlyingType="COMMODITY"), dict(s, baseAsset="B", status="SETTLING"),
+                            dict(s, baseAsset="C", contractType="PERPETUAL")]}
+        self.assertEqual(K.perps(info), {"A": "AUSDT"})
+
+
+class MembersTest(unittest.TestCase):
+    def test_merges_and_refuses_a_short_list(self):
+        n = {"SYML:NASDAQ;NDX": 100, "SYML:SP;SPX": 503, "SYML:DJ;DJI": 30}
+        f = lambda q: reply([f"T{i}" for i in range(n[q["symbols"]["symbolset"][0]])] )  # noqa: E731
+        m = K.members(f)
+        self.assertEqual((len(m), m["T5"][1]), (503, ["Nasdaq-100", "S&P 500", "Dow Jones"]))
+        n["SYML:DJ;DJI"] = 3
+        self.assertRaises(RuntimeError, K.members, f)
+        self.assertRaises(RuntimeError, K.members, lambda q: (403, ""))
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        names = ("INSTR", "SOURCES", "BT_BARS", "CHART_ALL", "DRAWN", "send_alerts", "klines", "source_for", "OUT", "EXAMPLES", "STATE", "BTSTATS", "ROOT")
+        keep, lst = {k: getattr(S, k) for k in names}, K.LIST
+        self.addCleanup(lambda: ([setattr(S, k, v) for k, v in keep.items()], setattr(K, "LIST", lst)))
+        S.ROOT, K.LIST = self.d, os.path.join(self.d, "data", "list.json")
+        self.pick = {"code": "AAA", "symbol": "AAAUSDT", "name": "Aaa Inc", "indexes": ["Dow Jones"], "vol_usd": 1, "range_pct": 2.0}
+
+    def test_own_files_only_and_no_alerts(self):
+        S.save_json(K.LIST, {"picks": [self.pick], "kept": [], "counts": {}, "min_vol_usd": 1, "at": K.time.time()})
+        rows = [(k * 900_000, 100, 101, 99, 100, 1.0) for k in range(400)]
+        S.klines, S.source_for = (lambda *a, **k: rows), (lambda code, log=print: ("fapi", code + "USDT"))
+        out = K.main([], log=lambda *a: None)
+        self.assertEqual([x["code"] for x in out["instruments"]], ["AAA"])
+        self.assertEqual(out["instruments"][0]["range_pct"], 2.0)
+        self.assertEqual(out["series"]["AAA"]["1h"]["bars"], [])                 # no active pattern: no candles published
+        self.assertEqual(sorted(os.listdir(os.path.join(self.d, "web_export"))), ["stf_stocks.json"])
+        self.assertEqual(S.send_alerts([{"x": 1}]), 0)
+
+    def test_a_failed_refresh_keeps_the_old_list(self):
+        S.save_json(K.LIST, {"picks": [self.pick], "kept": [], "counts": {}, "min_vol_usd": 1, "at": NOW - K.REFRESH_S - 1})
+        keep = S._get
+        self.addCleanup(setattr, S, "_get", keep)
+
+        def boom(*a, **k):
+            raise OSError("down")
+        S._get = boom
+        L = K.current(lambda *a: None, now=NOW)
+        self.assertEqual((L["picks"], L["error"]), ([self.pick], "OSError"))
+
+
+if __name__ == "__main__":
+    unittest.main()

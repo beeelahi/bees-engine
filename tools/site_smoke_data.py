@@ -161,6 +161,23 @@ def stf(out_data):
     S.REPLAY_W = 120
     S.backtest(log=print)                                      # so the record table has rows to show
     S.run(log=print)
+    # the stocks watcher: a second copy of the module, as in production (its own process)
+    import importlib
+    K = importlib.import_module("stf_stocks")
+    keep = {k: getattr(S, k) for k in ("INSTR", "SOURCES", "BT_BARS", "CHART_ALL", "DRAWN", "OUT", "EXAMPLES", "STATE", "BTSTATS")}
+    K.files()
+    S.OUT, S.EXAMPLES, S.STATE, S.BTSTATS = (os.path.join(out_data, "stf_stocks.json"), os.path.join(out_data, "stf_stocks_examples.json"),
+                                             os.path.join(out_data, "..", "sst.json"), os.path.join(out_data, "..", "sbt.json"))
+    K.files = lambda: None
+    K.LIST = os.path.join(out_data, "..", "slist.json")
+    picks = [{"code": "DEMO%d" % i, "symbol": "DEMO%dUSDT" % i, "name": "Demo Company %d" % i, "indexes": ["Nasdaq-100"], "vol_usd": 5e7, "range_pct": 6.1}
+             for i in range(20)]
+    S.save_json(K.LIST, {"picks": picks, "kept": [], "counts": {}, "min_vol_usd": 5e7, "at": K.time.time()})
+    K.main(["--backtest"], log=lambda *a: None)
+    K.main([], log=print)
+    for k, v in keep.items():
+        setattr(S, k, v)
+
 
 def ma_lab(out_data):
     """Moving-averages page from the unit tests' small database."""

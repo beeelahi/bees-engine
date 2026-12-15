@@ -459,7 +459,7 @@ textarea { width: 100%; border: 1px solid var(--line); background: var(--bg); bo
 .stf-kv dt { color: var(--muted); font-size: 11px; } .stf-kv dd { margin: 0; font-variant-numeric: tabular-nums; }
 .stf-exrow td { padding: 4px 0 12px !important; background: var(--panel-2); } .stf-exrow .stf-chart { margin: 0 8px; min-width: 300px; }
 #v-stf .wl-tbl th:not(.num), #v-stf .wl-tbl td:not(.num) { text-align: left; }
-.my-v { font-weight: 600; font-variant-numeric: tabular-nums; } .stf-h3 { font-size: 14px; margin: 16px 0 6px; } #v-stf td.up { color: var(--up); } #v-stf td.down { color: var(--down); }
+.stf-grp { margin: 12px 0 6px; } .my-v { font-weight: 600; font-variant-numeric: tabular-nums; } .stf-h3 { font-size: 14px; margin: 16px 0 6px; } #v-stf td.up { color: var(--up); } #v-stf td.down { color: var(--down); }
 @media (max-width: 640px) { .stf-mx thead { display: none; } .stf-mx tr, .stf-mx td { display: block; min-width: 0 !important; } .stf-mx tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .stf-mx td { border: 0 !important; padding: 4px 10px !important; } .stf-mx td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
   .stf-list { grid-template-columns: 1fr; } .stf-kv { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stf-chart { height: 210px; } }
@@ -1583,11 +1583,19 @@ a { color: var(--accent); } a:hover { color: var(--accent-2); }
     <div class="card sub-head">
       <div class="card-head"><h2>STF HNS · head and shoulders on short timeframes</h2><span class="note" id="stfAsOf"></span></div>
       <p class="note sub-lead" id="stfLead"></p>
-      <div class="hl-nav sub-nav" data-for="stf" role="tablist" aria-label="Timeframes">
+      <div class="note stf-grp">Bee's six markets: NAS100, gold, silver, BTC, ETH, SOL</div>
+      <div class="hl-nav sub-nav" data-for="stf" role="tablist" aria-label="Bee's six markets: timeframes">
         <button type="button" role="tab" data-s="15m">15 minutes<i></i></button>
         <button type="button" role="tab" data-s="1h">1 hour<i></i></button>
         <button type="button" role="tab" data-s="4h">4 hours<i></i></button>
         <button type="button" role="tab" data-s="1d">Daily<i></i></button>
+      </div>
+      <div class="note stf-grp">Volatile US stocks with futures: 20 from the Nasdaq-100, S&amp;P 500 and Dow</div>
+      <div class="hl-nav sub-nav" data-for="stf" role="tablist" aria-label="Volatile US stocks: timeframes">
+        <button type="button" role="tab" data-s="stocks-15m">15 minutes<i></i></button>
+        <button type="button" role="tab" data-s="stocks-1h">1 hour<i></i></button>
+        <button type="button" role="tab" data-s="stocks-4h">4 hours<i></i></button>
+        <button type="button" role="tab" data-s="stocks-1d">Daily<i></i></button>
       </div>
     </div>
     <div class="card" id="myHns" hidden>
@@ -4649,30 +4657,36 @@ function stfShapeNote(D, tf) {
 const STF_ORDER = { retest: 0, broken: 1, near_neckline: 2, forming: 3, pattern: 4, after_break: 5 };
 const stfLocal = ms => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const stfKind = r => r.kind === "top" ? ["▼ Top", "down"] : ["▲ Inverse", "up"];
+// two separate watchers share this page's layout, never a table: Bee's six markets (stf_hns) and the stocks (stf_stocks)
+const STF_SET = { main: ["data/stf_hns.json", "data/stf_examples.json"], stocks: ["data/stf_stocks.json", "data/stf_stocks_examples.json"] };
+const stfSet = () => (S.sub.stf || "").startsWith("stocks-") ? "stocks" : "main", stfTf = () => (S.sub.stf || "15m").replace("stocks-", "");
+S.stfD = {}; S.stfE = {};
 function stfLoad(force) {
-  if (stfLoading || (S.stf !== undefined && !force)) return;
-  j("data/my_hns.json").then(d => { S.myHns = d; if (!$("#v-stf").hidden) renderMyHns(); }, () => {});
-  stfLoading = j("data/stf_hns.json").then(d => { S.stf = d; }, () => { if (S.stf === undefined) S.stf = null; }).then(() => { stfLoading = null; if (!$("#v-stf").hidden) renderSTF(); });
+  const g = stfSet(); if ((stfLoading || {})[g] || (S.stfD[g] !== undefined && !force)) return;
+  if (g === "main") j("data/my_hns.json").then(d => { S.myHns = d; if (!$("#v-stf").hidden && stfSet() === "main") renderMyHns(); }, () => {});
+  (stfLoading = stfLoading || {})[g] = j(STF_SET[g][0]).then(d => { S.stfD[g] = d; }, () => { if (S.stfD[g] === undefined) S.stfD[g] = null; }).then(() => { stfLoading[g] = null; if (!$("#v-stf").hidden && stfSet() === g) renderSTF(); });
 }
 function renderSTF() {
   if (!stfTimer) stfTimer = setInterval(() => { if (!$("#v-stf").hidden && !document.hidden) stfLoad(true); }, 60000);   // picks up each publish
-  if (S.myHns) renderMyHns();
-  if (S.stf === undefined) { stfLoad(); $("#stfLead").textContent = "Loading…"; return; }
-  const D = S.stf;
-  if (!D) { $("#stfLead").textContent = "The short-timeframe watcher has not published yet. It starts with the next update."; return; }
-  const tf = S.sub.stf || "15m", tfn = STF_N[tf], dur = STF_D[tf];
+  const g = stfSet(), stocks = g === "stocks", D = S.stfD[g];
+  if (stocks) $("#myHns").hidden = true; else if (S.myHns) renderMyHns();
+  $$("#v-stf > .card").forEach((x, k) => { if (k && x.id !== "myHns") x.hidden = !D; });      // never leave the other set's tables up while this one loads
+  if (D === undefined) { stfLoad(); $("#stfLead").textContent = "Loading…"; return; }
+  if (!D) { $("#stfLead").textContent = "This watcher has not published yet. It starts with the next update."; return; }
+  const tf = stfTf(), tfn = STF_N[tf], dur = STF_D[tf];
   const inst = Object.fromEntries(D.instruments.map(x => [x.code, x]));
   const age = (Date.now() - Date.parse(D.generated_utc)) / 60000;
   $("#stfAsOf").textContent = "checked " + mbAgo(D.generated_utc) + (age > 45 ? " · late" : "");
   $("#stfAsOf").className = "note" + (age > 45 ? " down" : "");
-  $("#stfLead").textContent = "NAS100, gold, silver, BTC, ETH and SOL, checked every 5 minutes on closed candles for proper head-and-shoulders patterns: tops (bearish) and inverse (bullish). Only textbook patterns count: a real move into the pattern; both shoulders real swings of matching height and spacing; a head that clearly stands out (on closes, not just a wick); at least 20 candles wide and larger than normal candle noise; and the neckline the right way: for a top it slopes up, is flat, or slopes down by at most 5 degrees; for an inverse it slopes down, is flat, or slopes up by at most 5 degrees (measured with the pattern drawn as tall as it is wide). " + stfShapeNote(D, tf) + " A break is reported once the right shoulder is confirmed. Each pattern is followed from its right shoulder to the target or failure. This page refreshes about every 30 minutes; Telegram alerts go out within 5 minutes. NAS100 is followed through Binance's QQQ perpetual: QQQ tracks the Nasdaq-100, so the shapes match your US100 chart, but its prices are about 1/41 of US100's. Gold and silver are Binance's XAU and XAG perpetuals (close to, but not exactly, your broker's prices). Times are in your local time.";
-  STF_TF.forEach(([t]) => { const b = $('.sub-nav[data-for="stf"] button[data-s="' + t + '"] i'); const n = D.active.filter(r => r.tf === t).length; if (b) { b.textContent = n ? " " + n : ""; } });
+  const PK = D.picked;
+  $("#stfLead").textContent = (stocks ? `The ${PK.top_n} most volatile of the ${PK.top_volume} most traded US stocks that have a perpetual future on Binance and are in the Nasdaq-100, the S&P 500 or the Dow, chosen by rule once a week (last: ${stfLocal(Date.parse(PK.utc))}${PK.error ? "; the latest refresh failed, so the earlier list stays" : ""}). Checked every 15 minutes, with no Telegram alerts. The futures trade around the clock but the shares do not: outside US hours volume is thin and shapes mean less.${PK.kept.length ? " " + PK.kept.join(", ") + " left the list but stays until its open pattern is settled." : ""} Patterns are` : "NAS100, gold, silver, BTC, ETH and SOL, checked every 5 minutes on closed candles for") + " proper head-and-shoulders patterns: tops (bearish) and inverse (bullish). Only textbook patterns count: a real move into the pattern; both shoulders real swings of matching height and spacing; a head that clearly stands out (on closes, not just a wick); at least 20 candles wide and larger than normal candle noise; and the neckline the right way: for a top it slopes up, is flat, or slopes down by at most 5 degrees; for an inverse it slopes down, is flat, or slopes up by at most 5 degrees (measured with the pattern drawn as tall as it is wide). " + stfShapeNote(D, tf) + " A break is reported once the right shoulder is confirmed. Each pattern is followed from its right shoulder to the target or failure. " + (stocks ? "" : "This page refreshes about every 30 minutes; Telegram alerts go out within 5 minutes. NAS100 is followed through Binance's QQQ perpetual: QQQ tracks the Nasdaq-100, so the shapes match your US100 chart, but its prices are about 1/41 of US100's. Gold and silver are Binance's XAU and XAG perpetuals (close to, but not exactly, your broker's prices). ") + "Times are in your local time.";
+  STF_TF.forEach(([t]) => { const b = $('.sub-nav[data-for="stf"] button[data-s="' + (stocks ? "stocks-" : "") + t + '"] i'); const n = D.active.filter(r => r.tf === t).length; if (b) { b.textContent = n ? " " + n : ""; } });
   const act = D.active.filter(r => r.tf === tf).sort((a, b) => STF_ORDER[a.status] - STF_ORDER[b.status]);
   // markets on this timeframe
   $("#stfMxH").textContent = "Markets on the " + tfn + " chart";
   const mx = $("#stfMx"), f = document.createDocumentFragment();
   D.instruments.forEach(x => { const tr = document.createElement("tr"), nm = document.createElement("td"), cell = document.createElement("td"), box = document.createElement("div"); box.className = "stf-cell";
-    nm.innerHTML = "<b></b><div class='note'></div>"; nm.firstChild.textContent = x.name + " · " + x.code; nm.lastChild.textContent = x.ok ? x.symbol : "no data";
+    nm.innerHTML = "<b></b><div class='note'></div>"; nm.firstChild.textContent = x.name + " · " + x.code; nm.lastChild.textContent = x.ok ? x.symbol + (stocks ? ` · $${(x.vol_usd / 1e6).toFixed(0)}M a day · moves ${x.range_pct.toFixed(1)}% a day` : "") : "no data";
     const rows = act.filter(r => r.inst === x.code);
     rows.forEach(r => { const b = document.createElement("button"), k = stfKind(r), kb = document.createElement("b"); b.type = "button"; b.className = "stf-tag" + (r.status === "broken" || r.status === "retest" ? " hot" : "");
       kb.className = k[1]; kb.textContent = k[0]; b.append(kb, " " + r.label); b.title = `neckline ${fPx(r.neck)}, target ${fPx(r.target)}, stop ${fPx(r.stop_shoulder)}`;
@@ -4689,7 +4703,7 @@ function renderSTF() {
   $("#stfListH").textContent = "Active · " + tfn;
   $("#stfCount").textContent = act.length ? `${act.length}` : "";
   const L = $("#stfList"); L.replaceChildren();
-  if (!act.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = `None right now. No valid head and shoulders is forming or under way on any ${tfn} chart; this fills in by itself as soon as one forms (and Telegram tells you).`; L.append(p); }
+  if (!act.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = `None right now. No valid head and shoulders is forming or under way on any ${tfn} chart; this fills in by itself as soon as one forms ${stocks ? "" : " (and Telegram tells you)"}.`; L.append(p); }
   act.forEach(r => L.append(stfCard(r, D, inst)));
   stfExamples(tf, inst);
   // log for this timeframe
@@ -4699,7 +4713,7 @@ function renderSTF() {
     tr.append(td(stfLocal(e.bar_ms + dur)), td((inst[e.inst] || {}).name || e.inst), td(k[0] + " · " + e.context, k[1]),
       td((D.labels || {})[e.status] || e.status, e.status === "target" ? "up" : e.status === "failed" ? "down" : ""), td(fPx(e.price), "num"), td(fPx(e.neck), "num"), td(fPx(e.target), "num"), td(fPx(isNum(e.stop_shoulder) ? e.stop_shoulder : e.stop), "num"));
     lf.append(tr); });
-  lg.replaceChildren(lf); if (!evs.length) lg.innerHTML = '<tr><td colspan="8" class="empty">No stage changes on this timeframe yet. Every new stage lands here (and on Telegram) as it happens.</td></tr>';
+  lg.replaceChildren(lf); if (!evs.length) lg.innerHTML = '<tr><td colspan="8" class="empty">No stage changes on this timeframe yet. Every new stage lands here as it happens.</td></tr>';
   // record for this timeframe
   const R = D.record || {}, t = (R.by_tf || {})[tf] || {}, box = $("#stfRec"); box.replaceChildren();
   $("#stfRecH").textContent = "Track record · " + tfn;
@@ -4709,7 +4723,7 @@ function renderSTF() {
     .forEach(([a, b]) => { const c = document.createElement("div"); c.className = "ma-card"; c.innerHTML = '<div class="r"></div><div class="n"></div>'; c.querySelector(".r").textContent = a; c.querySelector(".n").textContent = b; box.append(c); });
   const B = D.backtest, bt = $("#stfBt"), bm = $("#stfBtM"); bt.replaceChildren(); bm.replaceChildren();
   const T = B && B.method === "replay" ? B.tf[tf] : null;
-  $("#stfBtLead").textContent = T ? `The watcher replayed candle by candle on past ${tfn} candles (all six markets): every "neckline broken" alert it would have sent, traded at the next candle's open, target the measured move, closed after ${(D.rules || {}).max_age || 60} candles if neither. Stop beyond the right shoulder (what most traders use) or the tight one (35% of the height back through the neckline). R = result in units of the risk. "Daily rules" = the stricter shapes of the daily patterns page. Last run ${mbAgo(B.generated_utc)}. Past results, not a forecast.` : "The backtest runs once a day; its results appear after the next run.";
+  $("#stfBtLead").textContent = T ? `The watcher replayed candle by candle on past ${tfn} candles (all ${D.instruments.length} markets): every "neckline broken" alert it would have sent, traded at the next candle's open, target the measured move, closed after ${(D.rules || {}).max_age || 60} candles if neither. Stop beyond the right shoulder (what most traders use) or the tight one (35% of the height back through the neckline). R = result in units of the risk. "Daily rules" = the stricter shapes of the daily patterns page. Last run ${mbAgo(B.generated_utc)}. Past results, not a forecast.` : "The backtest runs once a day; its results appear after the next run.";
   if (T) { const line = (stop, lab, x) => { x = x || {}; const tr = document.createElement("tr");
       tr.append(td(stop), td(lab), td(x.n || 0, "num"), td(x.n ? x.target_pct + "%" : "—", "num"), td(x.n ? x.stop_pct + "%" : "—", "num"), td(x.n ? x.win_pct + "%" : "—", "num"),
         td(x.n ? (x.avg_r > 0 ? "+" : "") + x.avg_r : "—", "num " + (x.n ? cls(x.avg_r) : "")), td(x.n ? (x.median_r > 0 ? "+" : "") + x.median_r : "—", "num")); bt.append(tr); };
@@ -4777,10 +4791,11 @@ function renderMyHns() {
 }
 let stfExLoading = null;
 function stfExamples(tf, inst) {
+  const g = stfSet();
   const box = $("#stfEx"), tfn = STF_N[tf], dur = STF_D[tf];
   $("#stfExH").textContent = "Inactive · last 100 days · " + tfn;
-  if (S.stfEx === undefined) { if (!stfExLoading) stfExLoading = j("data/stf_examples.json").then(d => { S.stfEx = d; }, () => { S.stfEx = null; }).then(() => { stfExLoading = null; if (!$("#v-stf").hidden) renderSTF(); }); return; }
-  const E = S.stfEx, list = E ? E.examples.filter(x => x.tf === tf).sort((a, b) => b.break_ms - a.break_ms) : [];
+  if (S.stfE[g] === undefined) { if (!stfExLoading) stfExLoading = j(STF_SET[g][1]).then(d => { S.stfE[g] = d; }, () => { S.stfE[g] = null; }).then(() => { stfExLoading = null; if (!$("#v-stf").hidden) renderSTF(); }); return; }
+  const E = S.stfE[g], list = E ? E.examples.filter(x => x.tf === tf).sort((a, b) => b.break_ms - a.break_ms) : [];
   const done = list.filter(x => x.outcome), hit = done.filter(x => x.outcome.exit === "target").length, rs = done.map(x => x.outcome.r);
   $("#stfExNote").textContent = done.length ? `${done.length} · ${Math.round(100 * hit / done.length)}% reached target · average ${(rs.reduce((a, b) => a + b, 0) / rs.length).toFixed(2)}R` : "";
   $("#stfExLead").textContent = E ? `Every valid pattern on the ${tfn} charts of the last 100 days that broke its neckline, as the watcher would have alerted it (replayed candle by candle), and what happened next: entry at the next candle's open, the measured target, the stop beyond the right shoulder, closed after 60 candles if neither. Tap a row to see it on its chart. Updated ${mbAgo(E.generated_utc)}.` : "This list appears after the daily backtest has run.";
@@ -5345,7 +5360,7 @@ const fUsd2 = v => isNum(v) ? (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleStrin
 // ---------- routing + controls
 const VIEWS = ["me", "plans", "overview", "world", "coins", "bot", "strategies", "mmbee", "ma", "stf", "lab", "highlights", "screener", "watchlist", "signals", "listings", "stocks", "pair"];
 // sub-sections inside a tab (#bot/record, #signals/library ...); old tab names still open the right place
-const SUBS = { stf: ["15m", "1h", "4h", "1d"], bot: ["portfolio", "each", "record", "fade"], signals: ["latest", "library"], mmbee: ["bots", "live", "livu", "backtest"], stocks: ["basket", "onchain", "binance"] };
+const SUBS = { stf: ["15m", "1h", "4h", "1d", "stocks-15m", "stocks-1h", "stocks-4h", "stocks-1d"], bot: ["portfolio", "each", "record", "fade"], signals: ["latest", "library"], mmbee: ["bots", "live", "livu", "backtest"], stocks: ["basket", "onchain", "binance"] };
 const ALIAS = { top50: ["overview", "t50"], record: ["bot", "record"], library: ["signals", "library"] };
 S.sub = { stf: "15m", bot: "portfolio", signals: "latest", mmbee: "bots", stocks: "basket" };
 function setSub(view, sub) {
@@ -5354,7 +5369,7 @@ function setSub(view, sub) {
   S.sub[view] = sub;
   $$('.sub-nav[data-for="' + view + '"] button').forEach(b => { const on = b.dataset.s === sub; b.setAttribute("aria-selected", String(on)); if (on && !$("#v-" + view).hidden) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
   $$("#v-" + view + " > .sub-panel").forEach(x => { x.hidden = x.dataset.s !== sub; });
-  ({ stf: { "15m": renderSTF, "1h": renderSTF, "4h": renderSTF, "1d": renderSTF }, bot: { portfolio: renderBot, each: renderBot, record: renderRecord, fade: renderBot }, signals: { latest: renderSignals, library: renderLibrary }, mmbee: { bots: renderMMBots, live: renderMMBee, livu: renderLiveU, backtest: renderMBBacktest },
+  ({ stf: Object.fromEntries(SUBS.stf.map(x => [x, renderSTF])), bot: { portfolio: renderBot, each: renderBot, record: renderRecord, fade: renderBot }, signals: { latest: renderSignals, library: renderLibrary }, mmbee: { bots: renderMMBots, live: renderMMBee, livu: renderLiveU, backtest: renderMBBacktest },
     stocks: { basket: renderBasket, onchain: renderOnchain, binance: renderStocks } })[view][sub]();
 }
 $$(".sub-nav button").forEach(b => b.onclick = () => { location.hash = b.closest(".sub-nav").dataset.for + "/" + b.dataset.s; });

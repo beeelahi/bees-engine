@@ -1,0 +1,18 @@
+[Unit]
+Description=Bee's Dashboard STF HNS on volatile US stock perpetuals (its own list, log and page data)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=bees
+WorkingDirectory=/home/bees/BinanceData
+ExecStart=/usr/bin/python3 -u /home/bees/BinanceData/bin/stf_stocks.py
+StandardOutput=append:/home/bees/BinanceData/logs/stf_stocks.log
+StandardError=inherit
+Nice=15
+TimeoutStartSec=8min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/bees/BinanceData

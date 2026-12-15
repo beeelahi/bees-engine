@@ -94,6 +94,8 @@ HEAD_CLOSE = True            # the head is a real peak, not a one-candle wick: i
                              # the shoulders' closes too
 TURN_MIN = 0.25              # a right shoulder still forming has turned: price came back at least 25% of its depth
 CHART_BARS = 240             # candles per series sent to the page
+CHART_ALL = True             # False: only for series with an active pattern (bin/stf_stocks.py, 80 series)
+DRAWN = True                 # also follow the patterns Bilal draws himself (bin/my_hns.py)
 BT_BARS = {"15m": 35000, "1h": 26000, "4h": 6600, "1d": 3000}  # about 1, 3, 3 and 8 years
 STAGE = {"forming": 0, "near_neckline": 1, "pattern": 1, "broken": 2, "retest": 3, "after_break": 3}
 LABEL = {"forming": "Right shoulder forming", "pattern": "Pattern complete", "near_neckline": "Near the neckline",
@@ -727,10 +729,10 @@ def run(log=print, now=None):
     S = load_state()
     first_run = S["since"] is None
     S["since"] = S["since"] or now_s
-    # a timeframe added later starts like a first run: what is already under way is learnt, not alerted, and stays out
-    # of the live record (it was not seen before its break)
-    tf_since = S.setdefault("tf_since", {} if first_run else {tf: S["since"] for tf in ("15m", "1h", "4h")})
-    new_tfs = [tf for tf in TFS if tf not in tf_since]
+    # a market or timeframe added later starts like a first run: what is already under way is learnt, not alerted, and
+    # stays out of the live record (it was not seen before its break)
+    had = S.pop("tf_since", None) or ("15m", "1h", "4h")
+    seen = S.setdefault("seen", {} if first_run else {f"{code}:{tf}": S["since"] for code, _ in INSTR for tf in had})
     out = {"generated_utc": now_s, "instruments": [], "tfs": list(TFS), "series": {}, "active": [], "labels": LABEL,
            "rules": {"p_sizes": list(P_SIZES), "span": SPAN, "near": HS.NEAR, "fail": HS.FAIL, "max_wait": HS.MAX_WAIT,
                      "max_age": HS.MAX_AGE, "retest": HS.RETEST,
@@ -758,15 +760,16 @@ def run(log=print, now=None):
             with rules(tf):
                 active = scan(t, o, h, l, c)
                 evs = update_log(S, code, tf, t, o, h, l, c, active, now_s)
-            if tf in new_tfs:
-                tf_since[tf] = now_s
+            if f"{code}:{tf}" not in seen:
+                seen[f"{code}:{tf}"] = now_s
                 for k in {x["key"] for x in evs if x["status"] not in ("forming", "near_neckline")}:
                     S["patterns"][k]["backfill"] = True
                 evs = [] if not first_run else evs
             new_events += evs
             out["active"] += [row(code, tf, t, o, h, l, c, p, s_) for p, s_ in active]
+            first = max(0, len(c) - CHART_BARS) if CHART_ALL or active else len(c)
             out["series"].setdefault(code, {})[tf] = {"last_ms": t[-1], "close": c[-1],
-                                                       "bars": [[t[k], _r(o[k]), _r(h[k]), _r(l[k]), _r(c[k])] for k in range(max(0, len(c) - CHART_BARS), len(c))]}
+                                                       "bars": [[t[k], _r(o[k]), _r(h[k]), _r(l[k]), _r(c[k])] for k in range(first, len(c))]}
     S["events"] = (S["events"] + new_events)[-2000:]
     # keep settled patterns for the record; trim the oldest settled beyond 3,000
     settled = sorted((k for k, e in S["patterns"].items() if not e.get("open")), key=lambda k: S["patterns"][k].get("end_ms") or 0)
@@ -789,7 +792,7 @@ def run(log=print, now=None):
     sent = 0 if first_run else send_alerts(new_events, log)
     # the patterns Bilal draws himself (bin/my_hns.json), scored on the same candles; never allowed to stop the watcher
     try:
-        mine = MINE.update(candles, lambda code, tf, n: long_history(*found[code], tf, n), now_s, log)
+        mine = [] if not DRAWN else MINE.update(candles, lambda code, tf, n: long_history(*found[code], tf, n), now_s, log)
         if mine:
             sent += send_alerts(mine, log, lambda i: MINE.alert_text(i, fmt))
     except Exception as e:  # noqa: BLE001
