@@ -164,7 +164,10 @@ PY
   stock-hns)       timeout 400 python3 "$ROOT/research/stock_hns.py" 2>&1 | tail -n "$N" ;;
   stf-lab-log)     echo "-- lab: $(systemctl is-active bees-stf-lab.service)"; tail -n "$N" "$ROOT/logs/stf_lab.txt" 2>/dev/null ;;
   stf-log)         echo "-- timer: $(systemctl is-active bees-stf.timer) next: $(systemctl show bees-stf.timer -p NextElapseUSecRealtime --value)"
-                   tail -n "$N" "$ROOT/logs/stf.log" 2>/dev/null; echo "-- backtest"; tail -n 20 "$ROOT/logs/stf_bt.txt" 2>/dev/null ;;
+                   tail -n "$N" "$ROOT/logs/stf.log" 2>/dev/null; echo "-- backtest"; tail -n 20 "$ROOT/logs/stf_bt.txt" 2>/dev/null
+                   echo "-- stocks timer: $(systemctl is-active bees-stf-stocks.timer) next: $(systemctl show bees-stf-stocks.timer -p NextElapseUSecRealtime --value)"
+                   tail -n "$N" "$ROOT/logs/stf_stocks.log" 2>/dev/null; tail -n 8 "$ROOT/logs/stf_stocks_bt.txt" 2>/dev/null
+                   echo "-- telegram set up: $([ -f "$ROOT/.telegram" ] && echo yes || echo no)" ;;
   telegram-test)   python3 - <<'PY'
 import sys; sys.path.insert(0, "/home/bees/BinanceData/bin")
 import alerts
