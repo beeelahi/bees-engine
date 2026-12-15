@@ -117,6 +117,12 @@ def crossed(e):
 PLACING = {"placing_s": "selling", "placing_b": "buying"}
 
 
+def qty_text(q):
+    """A fill quantity for logs and alerts: whole coins with thousands separators from 1,000 up, six significant
+    digits below that (a BTC unit of 0.00646 used to print as "0")."""
+    return f"{q:,.0f}" if abs(q) >= 1000 else f"{q:.6g}"
+
+
 def utc(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -201,7 +207,7 @@ class BeeLadder:
     def note(self, event, ladder, k, price, qty, profit=0.0, note=""):
         self.con.execute("INSERT INTO bee_log VALUES(?,?,?,?,?,?,?,?,?)", (self.now(), self.sym, event, ladder, k, price, qty, profit, note))
         if event in ("sold", "bought"):
-            self.events.append(f"{self.sym.replace('USDT', '')} bee: {event} {qty:,.0f} @ {price:.6g}" + (f" ({profit:+,.2f} USDT)" if profit else ""))
+            self.events.append(f"{self.sym.replace('USDT', '')} bee: {event} {qty_text(qty)} @ {price:.6g}" + (f" ({profit:+,.2f} USDT)" if profit else ""))
 
     def cid(self, side):
         self.seq += 1
