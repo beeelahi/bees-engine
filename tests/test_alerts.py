@@ -4,7 +4,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from unittest import mock
+import unittest.mock
 
 from tests import _paths  # noqa: F401
 import alerts as A
@@ -24,7 +24,7 @@ class RunTest(unittest.TestCase):
             return self.reply
         for name, val in (("ROOT", tmp.name), ("EXPORT", os.path.join(tmp.name, "none.json")), ("MOVES", os.path.join(tmp.name, "none.json")),
                           ("read_cred", lambda: ("token", "chat")), ("_curl", curl), ("events", lambda con, today: self.evs)):
-            p = mock.patch.object(A, name, val)
+            p = unittest.mock.patch.object(A, name, val)
             p.start()
             self.addCleanup(p.stop)
         self.con = sqlite3.connect(":memory:")
@@ -86,7 +86,7 @@ class EventsTest(unittest.TestCase):
             path = os.path.join(d, "highlights.json")
             with open(path, "w") as f:
                 json.dump(body, f)
-            with mock.patch.object(A, "EXPORT", path):
+            with unittest.mock.patch.object(A, "EXPORT", path):
                 return A.events(None, TODAY)
 
     def test_bot_rows_old_ones_skipped(self):
@@ -113,14 +113,14 @@ class CredentialFileTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = os.path.join(tmp.name, "cred")
-        p = mock.patch.object(A, "CRED", self.path)
+        p = unittest.mock.patch.object(A, "CRED", self.path)
         p.start()
         self.addCleanup(p.stop)
 
     def write(self, text):
         with open(self.path, "w") as f:
             f.write(text)
-        os.chmod(self.path, 0o644)
+        os.chmod(self.path, 0o640)        # readable by the group: read_cred must tighten it
 
     def test_missing_file_means_alerts_off(self):
         self.assertIsNone(A.read_cred())
