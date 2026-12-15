@@ -150,7 +150,13 @@ def stf(out_data):
     S.EXAMPLES = os.path.join(out_data, "stf_examples.json")
     S.source_for = lambda code, log=print: ("spot", code + "USDT")
     S.klines = lambda *a, **k: rows
-    S.send_alerts = lambda evs, log=print: 0
+    S.send_alerts = lambda evs, log=print, text=None: 0
+    M = S.MINE
+    M.OUT, M.STATE, M.CFG = (os.path.join(out_data, "my_hns.json"), os.path.join(out_data, "..", "my_state.json"), os.path.join(out_data, "..", "my_cfg.json"))
+    at = lambda k: M.datetime.fromtimestamp(t[k] / 1000, M.timezone.utc).strftime("%Y-%m-%dT%H:%M")  # noqa: E731
+    mine = {"id": "demo", "inst": "BTC", "tf": "15m", "kind": "top", "ls": [at(-80), 110.4], "head": [at(-50), 112], "rs": [at(-20), 110.4],
+            "neck": [[at(-65), 108.5], [at(-35), 108.5]], "target": 105, "start": at(-18), "logged": at(-10), "recorded": "before_break"}
+    M._save(M.CFG, {"patterns": [mine, dict(mine, id="demo2", ls=None, recorded="after_outcome")]})
     S.long_history = lambda src, sym, tf, n: rows
     S.REPLAY_W = 120
     S.backtest(log=print)                                      # so the record table has rows to show

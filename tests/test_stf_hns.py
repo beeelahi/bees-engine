@@ -92,12 +92,16 @@ class RunTest(unittest.TestCase):
     def test_first_run_sends_nothing_and_writes_the_page_data(self):
         d = tempfile.mkdtemp()
         S.OUT, S.STATE, S.BTSTATS = (os.path.join(d, x) for x in ("o.json", "s.json", "b.json"))
+        M = S.MINE                                           # no drawn patterns here (tests/test_my_hns.py has them)
+        mine = M.OUT, M.STATE, M.CFG
+        self.addCleanup(lambda: [setattr(M, k, v) for k, v in zip(("OUT", "STATE", "CFG"), mine)])
+        M.OUT, M.STATE, M.CFG = (os.path.join(d, x) for x in ("mo.json", "ms.json", "none.json"))
         t, o, h, l, c = series([100 + (k % 37) * 0.5 for k in range(400)])
         rows = list(zip(t, o, h, l, c))
         S.source_for = lambda code, log=print: ("spot", code + "USDT")
         S.klines = lambda *a, **k: rows
         sent = []
-        S.send_alerts = lambda evs, log=print: sent.append(len(evs)) or 0
+        S.send_alerts = lambda evs, log=print, text=None: sent.append(len(evs)) or 0
         out = S.run(log=lambda *a: None)
         self.assertEqual(sent, [])                               # the first run only learns the current state
         self.assertEqual(len(out["instruments"]), 6)

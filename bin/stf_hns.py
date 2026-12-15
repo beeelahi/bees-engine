@@ -43,6 +43,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hs as HS  # noqa: E402
+import my_hns as MINE  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT = os.path.join(ROOT, "web_export", "stf_hns.json")
@@ -691,7 +692,7 @@ def alert_text(ev):
     return line
 
 
-def send_alerts(events, log=print):
+def send_alerts(events, log=print, text=alert_text):
     if not events:
         return 0
     try:
@@ -705,7 +706,7 @@ def send_alerts(events, log=print):
     n = 0
     for ev in events[:10]:
         try:
-            alerts.send(*cred, "Bee's STF HNS\n" + alert_text(ev) + "\nhttps://beesells.xyz/#stf")
+            alerts.send(*cred, "Bee's STF HNS\n" + text(ev) + "\nhttps://beesells.xyz/#stf")
             n += 1
         except Exception as e:  # noqa: BLE001
             log(f"stf: telegram send failed ({type(e).__name__})")
@@ -730,13 +731,14 @@ def run(log=print, now=None):
                      "max_age": HS.MAX_AGE, "retest": HS.RETEST,
                      "shape": {tf: {"shoulder_min": TF_RULES.get(tf, {}).get("SHOULDER_MIN", SHOULDER_MIN),
                                     "time_ratio": list(TF_RULES.get(tf, {}).get("TIME_RATIO", TIME_RATIO))} for tf in TFS}}}
-    new_events, problems = [], []
+    new_events, problems, candles, found = [], [], {}, {}
     for code, name in INSTR:
         src, sym = source_for(code, log)
         out["instruments"].append({"code": code, "name": name, "source": SOURCE_NAME.get(src), "symbol": sym, "ok": bool(src)})
         if not src:
             problems.append(f"{code}: no data source")
             continue
+        found[code] = (src, sym)
         for tf in TFS:
             try:
                 rows = klines(src, sym, tf)
@@ -746,6 +748,7 @@ def run(log=print, now=None):
             if len(rows) < 300:
                 problems.append(f"{code} {tf}: only {len(rows)} candles")
                 continue
+            candles[code, tf] = rows
             t, o, h, l, c = _series(rows)
             with rules(tf):
                 active = scan(t, o, h, l, c)
@@ -774,6 +777,13 @@ def run(log=print, now=None):
     save_json(OUT, out)
     # the first run only learns what is already there: no alert flood for patterns that were already under way
     sent = 0 if first_run else send_alerts(new_events, log)
+    # the patterns Bilal draws himself (bin/my_hns.json), scored on the same candles; never allowed to stop the watcher
+    try:
+        mine = MINE.update(candles, lambda code, tf, n: long_history(*found[code], tf, n), now_s, log)
+        if mine:
+            sent += send_alerts(mine, log, lambda i: MINE.alert_text(i, fmt))
+    except Exception as e:  # noqa: BLE001
+        log(f"my_hns: failed ({type(e).__name__}: {e})")
     log(f"stf: {len(out['active'])} active, {len(new_events)} new events, {sent} alerts sent" + (f"; problems: {problems}" if problems else ""))
     return out
 

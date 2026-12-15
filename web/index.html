@@ -459,7 +459,7 @@ textarea { width: 100%; border: 1px solid var(--line); background: var(--bg); bo
 .stf-kv dt { color: var(--muted); font-size: 11px; } .stf-kv dd { margin: 0; font-variant-numeric: tabular-nums; }
 .stf-exrow td { padding: 4px 0 12px !important; background: var(--panel-2); } .stf-exrow .stf-chart { margin: 0 8px; min-width: 300px; }
 #v-stf .wl-tbl th:not(.num), #v-stf .wl-tbl td:not(.num) { text-align: left; }
-.stf-h3 { font-size: 14px; margin: 16px 0 6px; } #v-stf td.up { color: var(--up); } #v-stf td.down { color: var(--down); }
+.my-v { font-weight: 600; font-variant-numeric: tabular-nums; } .stf-h3 { font-size: 14px; margin: 16px 0 6px; } #v-stf td.up { color: var(--up); } #v-stf td.down { color: var(--down); }
 @media (max-width: 640px) { .stf-mx thead { display: none; } .stf-mx tr, .stf-mx td { display: block; min-width: 0 !important; } .stf-mx tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .stf-mx td { border: 0 !important; padding: 4px 10px !important; } .stf-mx td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
   .stf-list { grid-template-columns: 1fr; } .stf-kv { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stf-chart { height: 210px; } }
@@ -1588,6 +1588,12 @@ a { color: var(--accent); } a:hover { color: var(--accent-2); }
         <button type="button" role="tab" data-s="1h">1 hour<i></i></button>
         <button type="button" role="tab" data-s="4h">4 hours<i></i></button>
       </div>
+    </div>
+    <div class="card" id="myHns" hidden>
+      <div class="card-head"><h2>Bee's own patterns · drawn by eye</h2><span class="note" id="myNote"></span></div>
+      <p class="note" id="myLead" style="margin:0 0 12px"></p>
+      <div class="ma-top" id="myStats" style="margin-bottom:12px"></div>
+      <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Market</th><th>Pattern</th><th>Status</th><th class="num">Neckline</th><th class="num">Target</th><th class="num">Stop</th><th class="num">Last close</th><th class="num">Furthest to target</th><th class="num">Result</th><th>Recorded</th></tr></thead><tbody id="myBody"></tbody></table></div>
     </div>
     <div class="card">
       <div class="card-head"><h2 id="stfMxH">Markets</h2><span class="note" id="stfMxNote"></span></div>
@@ -4642,10 +4648,12 @@ const stfLocal = ms => new Date(ms).toLocaleString(undefined, { month: "short", 
 const stfKind = r => r.kind === "top" ? ["▼ Top", "down"] : ["▲ Inverse", "up"];
 function stfLoad(force) {
   if (stfLoading || (S.stf !== undefined && !force)) return;
+  j("data/my_hns.json").then(d => { S.myHns = d; if (!$("#v-stf").hidden) renderMyHns(); }, () => {});
   stfLoading = j("data/stf_hns.json").then(d => { S.stf = d; }, () => { if (S.stf === undefined) S.stf = null; }).then(() => { stfLoading = null; if (!$("#v-stf").hidden) renderSTF(); });
 }
 function renderSTF() {
   if (!stfTimer) stfTimer = setInterval(() => { if (!$("#v-stf").hidden && !document.hidden) stfLoad(true); }, 60000);   // picks up each publish
+  if (S.myHns) renderMyHns();
   if (S.stf === undefined) { stfLoad(); $("#stfLead").textContent = "Loading…"; return; }
   const D = S.stf;
   if (!D) { $("#stfLead").textContent = "The short-timeframe watcher has not published yet. It starts with the next update."; return; }
@@ -4738,6 +4746,28 @@ function stfCard(r, D, inst) {
   requestAnimationFrame(() => stfChart(ch, r, D));
   return card;
 }
+// Bee's own patterns (bin/my_hns.py): drawn by eye, scored on closed candles by fixed rules; all timeframes in one table
+const MY_ST = { forming: "Waiting for the break", broken: "Broken, under way", target: "Target reached", failed: "Failed", void: "Void: passed the head", expired: "Expired: no break" };
+function renderMyHns() {
+  const D = S.myHns, card = $("#myHns"); card.hidden = !(D && D.items && D.items.length); if (card.hidden) return;
+  const c = D.summary.counted, a = D.summary.shown_after;
+  $("#myNote").textContent = "checked " + mbAgo(D.generated_utc);
+  $("#myLead").textContent = `Head and shoulders Bee sees on his own charts, followed on closed candles until price touches the target or passes the right shoulder. The score counts only patterns recorded before their outcome. The ${a.patterns} shown after they had finished are listed too, but not counted: winners are easier to spot looking back. A break is a candle close through the neckline; the stop sits ${D.rules.stop_off_pct}% beyond the right shoulder; if one candle touches both, it counts as failed. NAS100 is in US100 points, worked out from Binance's QQQ perpetual, so its levels are approximate. Results are before costs, entering at the close of the break candle. Tap a row for its chart.`;
+  const box = $("#myStats"); box.replaceChildren();
+  const stat = (k, v) => { const d = document.createElement("div"), x = document.createElement("div"), y = document.createElement("div"); x.className = "note"; x.textContent = k; y.className = "my-v"; y.textContent = v; d.append(x, y); box.append(d); };
+  stat("Reached target", c.target + " of " + (c.target + c.failed) + " finished"); stat("Failed", String(c.failed)); stat("Open", String(c.open)); stat("Shown after the outcome (not counted)", `${a.target} of ${a.target + a.failed} reached target`);
+  const open = S.myOpen = S.myOpen || new Set(), f = document.createDocumentFragment();
+  D.items.forEach(r => { const k = stfKind(r), tr = document.createElement("tr"), live = r.status === "forming" || r.status === "broken"; tr.className = "clickable"; tr.title = "Tap to see this pattern on its chart";
+    tr.append(td(r.inst + " · " + r.tf), td(k[0], k[1]), td(MY_ST[r.status] || r.status, r.status === "target" ? "up" : r.status === "failed" ? "down" : ""), td(fPx(r.neck), "num"), td(fPx(r.target), "num"), td(fPx(isNum(r.stop) ? r.stop : r.stop_plan), "num"),
+      td(live ? fPx(r.close) : "—", "num"), td(isNum(r.progress) ? Math.round(100 * r.progress) + "%" : "—", "num"), td(isNum(r.r) ? (r.r > 0 ? "+" : "") + r.r.toFixed(2) + "R" : "—", "num " + (isNum(r.r) ? cls(r.r) : "")),
+      td(r.recorded === "after_outcome" ? "after the outcome" : stfLocal(r.logged_ms) + (r.recorded === "before_break" ? ", before the break" : ", after the break"), "", r.note || ""));
+    const show = () => { const r2 = document.createElement("tr"), c2 = document.createElement("td"), ch = document.createElement("div"); r2.className = "stf-exrow"; c2.colSpan = 10; ch.className = "stf-chart"; c2.append(ch); r2.append(c2); tr.after(r2);
+      ch.style.cssText = `position:sticky;left:8px;max-width:${$("#myBody").closest(".tbl-wrap").clientWidth - 18}px`;   // a phone scrolls the table, not the chart
+      requestAnimationFrame(() => stfChart(ch, Object.assign({}, r, { fit: true, status: r.status === "forming" ? "forming" : "broken", stop: null, stop_shoulder: isNum(r.stop) ? r.stop : r.stop_plan }), null, r.bars)); };
+    tr.onclick = () => { const nx = tr.nextElementSibling; if (nx && nx.classList.contains("stf-exrow")) { nx.remove(); open.delete(r.id); } else { open.add(r.id); show(); } };
+    f.append(tr); if (open.has(r.id)) show(); });
+  $("#myBody").replaceChildren(f);
+}
 let stfExLoading = null;
 function stfExamples(tf, inst) {
   const box = $("#stfEx"), tfn = { "15m": "15-minute", "1h": "1-hour", "4h": "4-hour" }[tf], dur = { "15m": 9e5, "1h": 36e5, "4h": 144e5 }[tf];
@@ -4768,17 +4798,18 @@ function stfChart(el, r, D, own) {
     timeScale: { borderColor: css("--line"), timeVisible: true, secondsVisible: false }, crosshair: { mode: 0 }, handleScroll: false, handleScale: false });
   const prec = Math.max(0, Math.min(8, 4 - Math.floor(Math.log10(Math.abs(r.close) || 1)))), pf = { type: "price", precision: prec, minMove: Math.pow(10, -prec) };
   const cs = ch.addCandlestickSeries({ upColor: css("--up"), downColor: css("--down"), wickUpColor: css("--up"), wickDownColor: css("--down"), borderVisible: false, priceFormat: pf });
-  const bars = se.bars.filter(b => b[0] >= r.pts.ls[0] - 30 * { "15m": 9e5, "1h": 36e5, "4h": 144e5 }[r.tf]);
+  const bars = se.bars.filter(b => b[0] >= (r.pts.ls || r.pts.t1)[0] - 30 * { "15m": 9e5, "1h": 36e5, "4h": 144e5 }[r.tf]);
   cs.setData(bars.map(b => ({ time: T(b[0]), open: b[1], high: b[2], low: b[3], close: b[4] })));
+  if (r.fit) cs.applyOptions({ autoscaleInfoProvider: o => { const a = o(); if (a && a.priceRange) { a.priceRange.minValue = Math.min(a.priceRange.minValue, r.target); a.priceRange.maxValue = Math.max(a.priceRange.maxValue, r.target); } return a; } });   // keep the target in view
   const nl = ch.addLineSeries({ color: css("--accent"), lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: pf });
   const t1 = r.pts.t1, nn = r.pts.neck_now, slope = (nn[1] - t1[1]) / ((nn[0] - t1[0]) || 1);
-  const start = Math.min(r.pts.ls[0], t1[0]);
+  const start = Math.min((r.pts.ls || t1)[0], t1[0]);
   nl.setData([{ time: T(start), value: t1[1] + slope * (start - t1[0]) }, { time: T(nn[0]), value: nn[1] }]);
   cs.createPriceLine({ price: r.target, color: css(r.kind === "top" ? "--down" : "--up"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "target" });
   cs.createPriceLine({ price: r.stop_shoulder, color: css("--muted"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "stop" });
   if (isNum(r.stop) && r.stop !== r.stop_shoulder) cs.createPriceLine({ price: r.stop, color: css("--muted"), lineWidth: 1, lineStyle: 3, axisLabelVisible: false, title: "tight" });
   const top = r.kind === "top", mk = (p, txt) => ({ time: T(p[0]), position: top ? "aboveBar" : "belowBar", color: css("--accent"), shape: top ? "arrowDown" : "arrowUp", text: txt });
-  try { cs.setMarkers([mk(r.pts.ls, "LS"), mk(r.pts.head, "H"), mk(r.pts.rs, r.status === "forming" ? "RS?" : "RS")].sort((a, b) => a.time - b.time)); } catch (e) {}
+  try { cs.setMarkers([...(r.pts.ls ? [mk(r.pts.ls, "LS")] : []), mk(r.pts.head, "H"), mk(r.pts.rs, r.status === "forming" ? "RS?" : "RS")].sort((a, b) => a.time - b.time)); } catch (e) {}
   ch.timeScale().fitContent();
 }
 function renderMA() {
