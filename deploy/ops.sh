@@ -142,7 +142,7 @@ PY
     sudo -n systemctl start --no-block bees-stf.service && echo "fresh run started: it learns what is there now without alerting" ;;
   stf-run)         sudo -n systemctl start --no-block bees-stf.service && echo "STF HNS run started (also every 5 minutes by timer); read it with stf-log" ;;
   stf-backtest)    sudo -n systemctl start --no-block bees-stf-bt.service && echo "STF HNS backtest started (also daily at 01:37 UTC); read it with stf-log" ;;
-  stf-lab)         sudo -n systemctl start --no-block bees-stf-lab.service && echo "STF HNS lab started (rule variants on 5m-4h history, about an hour); read it with stf-lab-log" ;;
+  stf-lab)         sudo -n systemctl start --no-block bees-stf-lab.service && echo "STF HNS lab started (research/stf_neck.py: the way Bilal draws necklines, on 15m to daily history); read it with stf-lab-log" ;;
   stf-ref)         timeout 200 python3 "$ROOT/research/stf_ref.py" 2>&1 | tail -n "$N" ;;
   stf-cases)       timeout 300 python3 "$ROOT/research/stf_cases.py" 2>&1 | tail -n "$N" ;;
   stf-symbols)     timeout 120 python3 "$ROOT/research/stf_symbols.py" 2>&1 | tail -n "$N" ;;

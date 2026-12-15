@@ -5,6 +5,7 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- Research: research/stf_neck.py tests whether the watcher can find head and shoulders the way Bilal draws them (neckline from before the left shoulder, wide patterns, a skipped dip, no weekend candles) and whether those trades pay, before and after costs. Nothing live changes.
 - The stf-log server command also shows the stocks watcher and whether Telegram is set up.
 - STF HNS on volatile US stocks (Bilal, 15 Dec): separate sub-tabs, never mixed with his six markets, for the 20 most volatile (median daily range) Binance stock perpetuals that trade at least $10M a day and whose company is in the Nasdaq-100, S&P 500 or Dow (chosen by rule every week, bin/stf_stocks.py). Same watcher and rules, its own log, no Telegram alerts.
 - The live record now leaves out any pattern that had already broken when its market or timeframe was added.
