@@ -35,7 +35,28 @@ INDEXES = (("Nasdaq-100", "SYML:NASDAQ;NDX", 80), ("S&P 500", "SYML:SP;SPX", 400
 MIN_VOL, TOP_N, MIN_DAYS, REFRESH_S = 10_000_000, 20, 30, 7 * 86400
 RULES = 2                    # raise when the rules above change: the list is then chosen again at once
 DAY = 86_400_000
+SPLIT = 2.5
 norm = lambda s: re.sub(r"[^A-Z0-9]", "", s.upper())  # noqa: E731 - BRK.B and BRKB are the same share
+
+
+def after_split(rows):
+    """Candles after the last share split. The futures' history is not adjusted: on 20 Nov 2026 Sandisk went from 787 to
+    78 inside one candle (10 for 1), a step any chart pattern across it would be drawn from. A move of 2.5 times inside a
+    candle, or from one close to the next open, is taken as a split and everything up to it is dropped."""
+    cut = 0
+    for k, r in enumerate(rows):
+        if r[2] > SPLIT * r[3]:
+            cut = k + 1
+        elif k and max(r[1], rows[k - 1][4]) > SPLIT * min(r[1], rows[k - 1][4]):
+            cut = k
+    return rows[cut:]
+
+
+_klines = S.klines
+
+
+def klines(*a, **k):
+    return after_split(_klines(*a, **k))
 
 
 def perps(info):
@@ -129,6 +150,7 @@ def setup(L):
     S.SOURCES = {p["code"]: [("fapi", p["symbol"])] for p in stocks}
     S.BT_BARS = {"15m": 6000, "1h": 8000, "4h": 3000, "1d": 1000}
     S.CHART_ALL = S.DRAWN = False
+    S.klines = klines                                  # only in this process; the list above is ranked on the raw days
     S.send_alerts = lambda *a, **k: 0
 
 

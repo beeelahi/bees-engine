@@ -57,6 +57,13 @@ class ChooseTest(unittest.TestCase):
         d = days(30, 1e8, 2)
         self.assertEqual(K.measure(d + [(TODAY - 1000, 100, 200, 50, 100, 9e9)], TODAY), K.measure(d, TODAY))
 
+    def test_history_starts_after_a_split(self):
+        a, b = [(k, 780, 790, 770, 787, 1) for k in range(5)], [(k, 80, 82, 78, 81, 1) for k in range(6, 10)]
+        self.assertEqual(K.after_split(a + [(5, 787, 788, 78, 81, 1)] + b), b)      # inside a candle
+        self.assertEqual(K.after_split(a + b), b)                                   # between two candles
+        wild = a + [(5, 787, 1100, 700, 900, 1)]                                    # a wild day is not a split
+        self.assertEqual(K.after_split(wild), wild)
+
     def test_only_live_stock_futures(self):
         s = dict(baseAsset="A", symbol="AUSDT", contractType="TRADIFI_PERPETUAL", underlyingType="EQUITY", status="TRADING", quoteAsset="USDT")
         info = {"symbols": [s, dict(s, baseAsset="XAU", underlyingType="COMMODITY"), dict(s, baseAsset="B", status="SETTLING"),
@@ -87,7 +94,9 @@ class RunTest(unittest.TestCase):
     def test_own_files_only_and_no_alerts(self):
         S.save_json(K.LIST, {"picks": [self.pick], "kept": [], "counts": {}, "rules": K.RULES, "at": K.time.time()})
         rows = [(k * 900_000, 100, 101, 99, 100, 1.0) for k in range(400)]
-        S.klines, S.source_for = (lambda *a, **k: rows), (lambda code, log=print: ("fapi", code + "USDT"))
+        raw = K._klines
+        self.addCleanup(setattr, K, "_klines", raw)
+        K._klines, S.source_for = (lambda *a, **k: rows), (lambda code, log=print: ("fapi", code + "USDT"))
         out = K.main([], log=lambda *a: None)
         self.assertEqual([x["code"] for x in out["instruments"]], ["AAA"])
         self.assertEqual(out["instruments"][0]["range_pct"], 2.0)

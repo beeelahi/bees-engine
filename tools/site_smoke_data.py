@@ -169,6 +169,7 @@ def stf(out_data):
     S.OUT, S.EXAMPLES, S.STATE, S.BTSTATS = (os.path.join(out_data, "stf_stocks.json"), os.path.join(out_data, "stf_stocks_examples.json"),
                                              os.path.join(out_data, "..", "sst.json"), os.path.join(out_data, "..", "sbt.json"))
     K.files = lambda: None
+    K._klines = lambda *a, **k: rows
     K.LIST = os.path.join(out_data, "..", "slist.json")
     picks = [{"code": "DEMO%d" % i, "symbol": "DEMO%dUSDT" % i, "name": "Demo Company %d" % i, "indexes": ["Nasdaq-100"], "vol_usd": 5e7, "range_pct": 6.1}
              for i in range(20)]
