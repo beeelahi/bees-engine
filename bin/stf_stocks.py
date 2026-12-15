@@ -7,8 +7,9 @@ Which stocks, chosen by rule once a week (never by hand):
   1. a live stock perpetual future on Binance (contract type TRADIFI_PERPETUAL, underlying EQUITY);
   2. the company is in the Nasdaq-100, the S&P 500 or the Dow Jones (TradingView's index lists), so no leveraged funds;
   3. at least 30 days of history;
-  4. of those, the 40 most traded (median daily volume of the last 14 full days), then the 20 most volatile
-     (average daily high-low range of the last 30 full days).
+  4. at least $10M traded a day (median of the last 14 full days);
+  5. of those, the 20 most volatile (median daily high-low range of the last 30 full days: a median, so that one bad
+     candle or one wild day cannot put a stock on the list).
 A stock that drops out stays on the page until its open patterns are settled.
 
 These futures trade around the clock, the shares do not: outside US hours volume is thin and shapes mean less.
@@ -31,7 +32,8 @@ import stf_hns as S  # noqa: E402
 LIST = os.path.join(S.ROOT, "data", "stf_stocks_list.json")
 INFO = "https://fapi.binance.com/fapi/v1/exchangeInfo"
 INDEXES = (("Nasdaq-100", "SYML:NASDAQ;NDX", 80), ("S&P 500", "SYML:SP;SPX", 400), ("Dow Jones", "SYML:DJ;DJI", 25))
-TOP_VOLUME, TOP_N, MIN_DAYS, REFRESH_S = 40, 20, 30, 7 * 86400
+MIN_VOL, TOP_N, MIN_DAYS, REFRESH_S = 10_000_000, 20, 30, 7 * 86400
+RULES = 2                    # raise when the rules above change: the list is then chosen again at once
 DAY = 86_400_000
 norm = lambda s: re.sub(r"[^A-Z0-9]", "", s.upper())  # noqa: E731 - BRK.B and BRKB are the same share
 
@@ -60,11 +62,11 @@ def members(fetch=None):
 
 
 def measure(days, today_ms):
-    """(median daily volume in USDT over 14 days, average daily range % over 30 days) from full daily candles."""
+    """(median daily volume in USDT over 14 days, median daily range % over 30 days) from full daily candles."""
     d = [r for r in days if r[0] + DAY <= today_ms][-30:]
     if len(d) < MIN_DAYS:
         return None
-    return st.median(r[5] * (r[2] + r[3] + r[4]) / 3 for r in d[-14:]), st.mean((r[2] - r[3]) / r[4] * 100 for r in d)
+    return st.median(r[5] * (r[2] + r[3] + r[4]) / 3 for r in d[-14:]), st.median((r[2] - r[3]) / r[4] * 100 for r in d)
 
 
 def choose(perp, member, daily, today_ms, log=print):
@@ -78,11 +80,10 @@ def choose(perp, member, daily, today_ms, log=print):
             short.append(base)
             continue
         rows.append({"code": base, "symbol": sym, "name": m[0], "indexes": m[1], "vol_usd": round(x[0]), "range_pct": round(x[1], 2)})
-    liquid = sorted(rows, key=lambda r: -r["vol_usd"])[:TOP_VOLUME]
+    liquid = [r for r in rows if r["vol_usd"] >= MIN_VOL]
     picks = sorted(liquid, key=lambda r: -r["range_pct"])[:TOP_N]
-    log(f"stf_stocks: {len(perp)} stock perpetuals, {len(rows) + len(short)} in an index, {len(short)} under {MIN_DAYS} days, {len(picks)} picked")
-    return {"picks": picks, "counts": {"perps": len(perp), "in_index": len(rows) + len(short), "too_new": len(short)},
-            "min_vol_usd": min((r["vol_usd"] for r in liquid), default=0)}
+    log(f"stf_stocks: {len(perp)} stock perpetuals, {len(rows) + len(short)} in an index, {len(short)} under {MIN_DAYS} days, {len(liquid)} trade ${MIN_VOL / 1e6:.0f}M a day, {len(picks)} picked")
+    return {"picks": picks, "counts": {"perps": len(perp), "in_index": len(rows) + len(short), "too_new": len(short), "liquid": len(liquid)}, "rules": RULES}
 
 
 def load(path):
@@ -97,7 +98,7 @@ def current(log=print, force=False, now=None):
     """The week's list: rebuilt when it is a week old; if a source fails, last week's list stays (and the page says so)."""
     now = now or time.time()
     old = load(LIST)
-    if old and not force and now - old["at"] < REFRESH_S:
+    if old and not force and old.get("rules") == RULES and now - old["at"] < REFRESH_S:
         return old
     if old and not force and now - old.get("tried", 0) < 3600:      # a failed refresh is tried once an hour
         return old
@@ -151,8 +152,8 @@ def main(args, log=print):
     info = {p["code"]: p for p in L["picks"] + L.get("kept", [])}
     for x in out["instruments"]:
         x.update({k: info[x["code"]][k] for k in ("vol_usd", "range_pct", "indexes")})
-    out["picked"] = {"utc": datetime.fromtimestamp(L["at"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "top_volume": TOP_VOLUME, "top_n": TOP_N,
-                     "kept": [p["code"] for p in L.get("kept", [])], "counts": L["counts"], "min_vol_usd": L["min_vol_usd"], "error": L.get("error")}
+    out["picked"] = {"utc": datetime.fromtimestamp(L["at"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "min_vol_usd": MIN_VOL, "top_n": TOP_N,
+                     "kept": [p["code"] for p in L.get("kept", [])], "counts": L["counts"], "error": L.get("error")}
     S.save_json(S.OUT, out)
     return out
 

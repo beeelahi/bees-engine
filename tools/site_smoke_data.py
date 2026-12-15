@@ -172,7 +172,7 @@ def stf(out_data):
     K.LIST = os.path.join(out_data, "..", "slist.json")
     picks = [{"code": "DEMO%d" % i, "symbol": "DEMO%dUSDT" % i, "name": "Demo Company %d" % i, "indexes": ["Nasdaq-100"], "vol_usd": 5e7, "range_pct": 6.1}
              for i in range(20)]
-    S.save_json(K.LIST, {"picks": picks, "kept": [], "counts": {}, "min_vol_usd": 5e7, "at": K.time.time()})
+    S.save_json(K.LIST, {"picks": picks, "kept": [], "counts": {}, "rules": K.RULES, "at": K.time.time()})
     K.main(["--backtest"], log=lambda *a: None)
     K.main([], log=print)
     for k, v in keep.items():
