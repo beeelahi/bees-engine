@@ -119,8 +119,7 @@ class CredentialFileTest(unittest.TestCase):
 
     def write(self, text):
         with open(self.path, "w") as f:
-            f.write(text)
-        os.chmod(self.path, 0o640)        # readable by the group: read_cred must tighten it
+            f.write(text)                 # default permissions, usually readable by others: read_cred must tighten them
 
     def test_missing_file_means_alerts_off(self):
         self.assertIsNone(A.read_cred())
