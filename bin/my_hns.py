@@ -17,7 +17,7 @@ Entries are counted separately by when they were recorded: "before_break" and "a
 outcome and make the hit rate; "after_outcome" patterns were shown once they had played out, so they are listed but
 never counted (winners are easier to spot looking back).
 
-NAS100 levels are US100 points; candles are Binance's QQQ perpetual times a fixed scale (my_hns.json), so levels are
+Gold levels are OANDA's (Binance's perpetual ran a steady 0.14% above it on 15 Dec 2026). NAS100 levels are US100 points; candles are Binance's QQQ perpetual times a fixed scale (my_hns.json), so levels are
 approximate. NAS100, gold and silver candles from the weekend, when his broker's chart is closed, are ignored, and
 their necklines are extended in trading time, as his chart draws them.
 """
