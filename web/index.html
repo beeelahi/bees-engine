@@ -4663,7 +4663,7 @@ const stfSet = () => (S.sub.stf || "").startsWith("stocks-") ? "stocks" : "main"
 S.stfD = {}; S.stfE = {};
 function stfLoad(force) {
   const g = stfSet(); if ((stfLoading || {})[g] || (S.stfD[g] !== undefined && !force)) return;
-  if (g === "main") j("data/my_hns.json").then(d => { S.myHns = d; if (!$("#v-stf").hidden && stfSet() === "main") renderMyHns(); }, () => {});
+  if (g === "main") j("data/my_hns.json").then(d => { S.myHns = d; if (!$("#v-stf").hidden && stfSet() === "main") { if (S.stfD.main) renderSTF(); else renderMyHns(); } }, () => {});
   (stfLoading = stfLoading || {})[g] = j(STF_SET[g][0]).then(d => { S.stfD[g] = d; }, () => { if (S.stfD[g] === undefined) S.stfD[g] = null; }).then(() => { stfLoading[g] = null; if (!$("#v-stf").hidden && stfSet() === g) renderSTF(); });
 }
 function renderSTF() {
@@ -4680,8 +4680,9 @@ function renderSTF() {
   $("#stfAsOf").className = "note" + (age > 45 ? " down" : "");
   const PK = D.picked;
   $("#stfLead").textContent = (stocks ? `The ${PK.top_n} most volatile US stocks that have a perpetual future on Binance trading at least $${(PK.min_vol_usd / 1e6).toFixed(0)}M a day and are in the Nasdaq-100, the S&P 500 or the Dow, chosen by rule once a week (last: ${stfLocal(Date.parse(PK.utc))}${PK.error ? "; the latest refresh failed, so the earlier list stays" : ""}). Checked every 15 minutes, with no Telegram alerts. The futures trade around the clock but the shares do not: outside US hours volume is thin and shapes mean less.${PK.kept.length ? " " + PK.kept.join(", ") + " left the list but stays until its open pattern is settled." : ""} Patterns are` : "NAS100, gold, silver, BTC, ETH and SOL, checked every 5 minutes on closed candles for") + " proper head-and-shoulders patterns: tops (bearish) and inverse (bullish). Only textbook patterns count: a real move into the pattern; both shoulders real swings of matching height and spacing; a head that clearly stands out (on closes, not just a wick); at least 20 candles wide and larger than normal candle noise; and the neckline the right way: for a top it slopes up, is flat, or slopes down by at most 5 degrees; for an inverse it slopes down, is flat, or slopes up by at most 5 degrees (measured with the pattern drawn as tall as it is wide). " + stfShapeNote(D, tf) + " A break is reported once the right shoulder is confirmed. Each pattern is followed from its right shoulder to the target or failure. " + (stocks ? "" : "This page refreshes about every 30 minutes; Telegram alerts go out within 5 minutes. NAS100 is followed through Binance's QQQ perpetual: QQQ tracks the Nasdaq-100, so the shapes match your US100 chart, but its prices are about 1/41 of US100's. Gold and silver are Binance's XAU and XAG perpetuals (close to, but not exactly, your broker's prices). ") + "Times are in your local time.";
-  STF_TF.forEach(([t]) => { const b = $('.sub-nav[data-for="stf"] button[data-s="' + (stocks ? "stocks-" : "") + t + '"] i'); const n = D.active.filter(r => r.tf === t).length; if (b) { b.textContent = n ? " " + n : ""; } });
+  STF_TF.forEach(([t]) => { const b = $('.sub-nav[data-for="stf"] button[data-s="' + (stocks ? "stocks-" : "") + t + '"] i'); const n = D.active.filter(r => r.tf === t).length + myOpen(t).length; if (b) { b.textContent = n ? " " + n : ""; } });
   const act = D.active.filter(r => r.tf === tf).sort((a, b) => STF_ORDER[a.status] - STF_ORDER[b.status]);
+  const mine = myOpen(tf), total = act.length + mine.length;       // Bee's own running patterns are active too (bin/my_hns.py)
   // markets on this timeframe
   $("#stfMxH").textContent = "Markets on the " + tfn + " chart";
   const mx = $("#stfMx"), f = document.createDocumentFragment();
@@ -4692,18 +4693,24 @@ function renderSTF() {
       kb.className = k[1]; kb.textContent = k[0]; b.append(kb, " " + r.label); b.title = `neckline ${fPx(r.neck)}, target ${fPx(r.target)}, stop ${fPx(r.stop_shoulder)}`;
       b.onclick = () => { const c = document.getElementById("stf-" + r.key.replace(/[^A-Za-z0-9]/g, "-")); if (c) { c.scrollIntoView({ behavior: "smooth", block: "start" }); c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 1800); } };
       box.append(b); });
-    if (!rows.length) { const w = document.createElement("span"); w.className = "w"; w.textContent = x.ok ? "nothing valid right now" : "no data"; box.append(w); }
+    const own = mine.filter(r => r.inst === x.code);
+    own.forEach(r => { const b = document.createElement("button"), k = stfKind(r), kb = document.createElement("b"); b.type = "button"; b.className = "stf-tag" + (r.status === "broken" ? " hot" : "");
+      kb.className = k[1]; kb.textContent = k[0]; b.append(kb, " " + MY_ST[r.status] + " · drawn by Bee"); b.title = `neckline ${fPx(r.neck)}, target ${fPx(r.target)}`; b.onclick = () => stfFlash(document.getElementById("act-" + r.id)); box.append(b); });
+    if (!rows.length && !own.length) { const w = document.createElement("span"); w.className = "w"; w.textContent = x.ok ? "nothing valid right now" : "no data"; box.append(w); }
     cell.append(box); cell.dataset.l = "Patterns";
     const se = D.series[x.code] && D.series[x.code][tf], lc = td(se ? fPx(se.close) + " · " + stfLocal(se.last_ms + dur) : "—"); lc.dataset.l = "Last close";
     tr.append(nm, cell, lc); f.append(tr); });
   mx.replaceChildren(f);
-  $("#stfMxNote").textContent = act.length ? `${act.length} active` : "none active";
+  $("#stfMxNote").textContent = total ? `${total} active` : "none active";
   $("#stfKey").textContent = "Stages: right shoulder forming → near the neckline → neckline broken → retesting the neckline → target reached or failed. ▼ Top = bearish (the break is down), ▲ Inverse = bullish (the break is up). The last close is the latest finished candle.";
   // cards
   $("#stfListH").textContent = "Active · " + tfn;
-  $("#stfCount").textContent = act.length ? `${act.length}` : "";
+  $("#stfCount").textContent = total ? `${total}` + (mine.length ? `: ${mine.length} drawn by Bee, ${act.length} found by the watcher` : "") : "";
   const L = $("#stfList"); L.replaceChildren();
-  if (!act.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = `None right now. No valid head and shoulders is forming or under way on any ${tfn} chart; this fills in by itself as soon as one forms ${stocks ? "" : " (and Telegram tells you)"}.`; L.append(p); }
+  if (!total) { const p = document.createElement("p"); p.className = "note"; p.textContent = `None right now. No valid head and shoulders is forming or under way on any ${tfn} chart; this fills in by itself as soon as one forms ${stocks ? "" : " (and Telegram tells you)"}.`; L.append(p); }
+  const others = stocks ? [] : STF_TF.map(([t, n]) => [n, D.active.filter(r => r.tf === t).length + myOpen(t).length]).filter(x => x[1]);
+  if (!total && others.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = "Under way on other charts: " + others.map(x => `${x[0]} (${x[1]})`).join(", ") + "."; L.append(p); }
+  mine.forEach(r => L.append(myCard(r, "act-" + r.id, true)));
   act.forEach(r => L.append(stfCard(r, D, inst)));
   stfExamples(tf, inst);
   // log for this timeframe
@@ -4718,8 +4725,8 @@ function renderSTF() {
   const R = D.record || {}, t = (R.by_tf || {})[tf] || {}, box = $("#stfRec"); box.replaceChildren();
   $("#stfRecH").textContent = "Track record · " + tfn;
   $("#stfRecSince").textContent = R.since ? "watching since " + stfLocal(Date.parse(R.since)) : "";
-  $("#stfRecLead").textContent = "Live: every pattern this page showed that broke its neckline, followed to its outcome. Nothing is back-filled; it means something once there are dozens.";
-  [["Settled after a break", t.settled || 0], ["Reached target", t.settled ? t.hit_pct + "%" : "—"], ["Target / failed / expired", `${t.target || 0} / ${t.failed || 0} / ${t.expired || 0}`], ["Active now", t.open || 0]]
+  $("#stfRecLead").textContent = "Live: every pattern the automatic watcher found that broke its neckline, followed to its outcome. Nothing is back-filled; it means something once there are dozens.";
+  [["Settled after a break", t.settled || 0], ["Reached target", t.settled ? t.hit_pct + "%" : "—"], ["Target / failed / expired", `${t.target || 0} / ${t.failed || 0} / ${t.expired || 0}`], ["Active now (found by the watcher)", t.open || 0]]
     .forEach(([a, b]) => { const c = document.createElement("div"); c.className = "ma-card"; c.innerHTML = '<div class="r"></div><div class="n"></div>'; c.querySelector(".r").textContent = a; c.querySelector(".n").textContent = b; box.append(c); });
   const B = D.backtest, bt = $("#stfBt"), bm = $("#stfBtM"); bt.replaceChildren(); bm.replaceChildren();
   const T = B && B.method === "replay" ? B.tf[tf] : null;
@@ -4765,6 +4772,19 @@ function stfCard(r, D, inst) {
 }
 // Bee's own patterns (bin/my_hns.py): drawn by eye, scored on closed candles by fixed rules; all timeframes in one table
 const MY_ST = { forming: "Waiting for the break", broken: "Broken, under way", target: "Target reached", failed: "Failed", void: "Void: passed the head", expired: "Expired: no break" };
+function myCard(r, id, byBee) {
+  const k = stfKind(r), st = MY_ST[r.status] || r.status, stop = isNum(r.stop) ? r.stop : r.stop_plan;
+  const el = document.createElement("article"), hd = document.createElement("div"), h3 = document.createElement("h3"), kb = document.createElement("b"), sp = document.createElement("span"), sub = document.createElement("p"), ch = document.createElement("div");
+  el.className = "stf-card"; el.id = id; hd.className = "hd"; kb.className = k[1]; kb.textContent = k[0]; h3.append(r.inst + " · " + r.tf + " · ", kb); sp.className = "st"; sp.textContent = st; hd.append(h3, sp);
+  sub.className = "note"; sub.style.margin = "4px 0 0";
+  sub.textContent = (r.break_ms ? "broke " + stfLocal(r.break_ms + STF_D[r.tf]) : "no break") + (r.end_ms ? " · " + (r.status === "target" ? "target " : r.status + " ") + stfLocal(r.end_ms + STF_D[r.tf]) : "") + " · target " + fPx(r.target) + " · stop " + fPx(stop);
+  ch.className = "stf-chart"; el.append(hd, sub, ch);
+  if (byBee) { const n = document.createElement("p"); n.className = "note"; n.style.margin = "4px 0 0"; n.textContent = `Drawn by Bee, not found by the automatic watcher · last close ${fPx(r.close)} · neckline now ${fPx(r.neck)}` + (isNum(r.progress) ? ` · got ${Math.round(100 * r.progress)}% of the way to the target at its best` : ""); ch.before(n); }
+  requestAnimationFrame(() => stfChart(ch, Object.assign({}, r, { fit: true, status: r.status === "forming" ? "forming" : "broken", stop: null, stop_shoulder: stop }), null, r.bars));
+  return el;
+}
+const myOpen = tf => stfSet() === "stocks" ? [] : ((S.myHns || {}).items || []).filter(r => (r.status === "forming" || r.status === "broken") && (!tf || r.tf === tf));
+const stfFlash = c => { if (c) { c.scrollIntoView({ behavior: "smooth", block: "start" }); c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 1800); } };
 function renderMyHns() {
   const D = S.myHns, card = $("#myHns"); card.hidden = !(D && D.items && D.items.length); if (card.hidden) return;
   $("#myNote").textContent = "checked " + mbAgo(D.generated_utc);
@@ -4780,13 +4800,9 @@ function renderMyHns() {
       td(live ? fPx(r.close) : "—", "num"), td(isNum(r.progress) ? Math.round(100 * r.progress) + "%" : "—", "num"), td(isNum(r.r) ? (r.r > 0 ? "+" : "") + r.r.toFixed(2) + "R" : "—", "num " + (isNum(r.r) ? cls(r.r) : "")),
       td(r.recorded === "after_outcome" ? "after the outcome" : stfLocal(r.logged_ms) + (r.recorded === "before_break" ? ", before the break" : ", after the break"), "", r.note || ""));
     f.append(tr);
-    const el = document.createElement("article"), hd = document.createElement("div"), h3 = document.createElement("h3"), kb = document.createElement("b"), sp = document.createElement("span"), sub = document.createElement("p"), ch = document.createElement("div");
-    el.className = "stf-card"; el.id = "my-" + r.id; hd.className = "hd"; kb.className = k[1]; kb.textContent = k[0]; h3.append(r.inst + " · " + r.tf + " · ", kb); sp.className = "st"; sp.textContent = st; hd.append(h3, sp);
-    sub.className = "note"; sub.style.margin = "4px 0 0";
-    sub.textContent = (r.break_ms ? "broke " + stfLocal(r.break_ms + STF_D[r.tf]) : "no break") + (r.end_ms ? " · " + (r.status === "target" ? "target " : r.status + " ") + stfLocal(r.end_ms + STF_D[r.tf]) : "") + " · target " + fPx(r.target) + " · stop " + fPx(stop);
-    ch.className = "stf-chart"; el.append(hd, sub, ch); L.append(el);
+    const el = myCard(r, "my-" + r.id); L.append(el);
     tr.onclick = () => { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1800); };
-    requestAnimationFrame(() => stfChart(ch, Object.assign({}, r, { fit: true, status: r.status === "forming" ? "forming" : "broken", stop: null, stop_shoulder: stop }), null, r.bars)); });
+  });
   $("#myBody").replaceChildren(f);
 }
 let stfExLoading = null;

@@ -230,7 +230,7 @@ def diagnose(hist):
         if not rows or not e.get("ls"):
             continue
         rows = keep_weekdays(e["inst"], rows)
-        k_, sg = scale.get(e["inst"], 1), 1 if e["kind"] == "top" else -1
+        k_, sg = e.get("scale") or scale.get(e["inst"], 1), 1 if e["kind"] == "top" else -1
         t, o, h, l, c = S._series(rows)
         X = h if sg == 1 else l
         idx = lambda s, w=3: max((i for i in range(len(t)) if abs(t[i] - M.ms(s)) <= w * M.STEP[e["tf"]]), key=lambda i: sg * X[i], default=None)  # noqa: B023, E731

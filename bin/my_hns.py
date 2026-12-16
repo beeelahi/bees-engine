@@ -165,7 +165,7 @@ def update(candles, fetch, now_s, log=print, cfg=None):
     C = cfg or _load(CFG, {"patterns": []})
     old, new, items, changes, problems = _load(STATE, {}), {}, [], [], []
     for e in C["patterns"]:
-        scale = C.get("scale", {}).get(e["inst"], 1)
+        scale = e.get("scale") or C.get("scale", {}).get(e["inst"], 1)      # an entry may carry its own: brokers differ by a few points
         k, prev = key(e, scale), old.get(e["id"])
         if prev and prev["key"] != k:
             prev = None
