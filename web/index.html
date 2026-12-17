@@ -260,6 +260,7 @@ ol.rules { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--
 .wx-cos-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .wx-cos-h h3 { margin: 0 0 8px; }
 .wx-clear { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; } .wx-clear:hover { color: var(--fg); }
 .wx-t .n { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) { .cp-tile .label, .sec-tile .l, .wx-t .n { white-space: normal; overflow: visible; overflow-wrap: anywhere; } }   /* no hover on a phone: show the whole text */
 .wx-t .p { font-family: var(--font-num); font-size: 17px; font-weight: 600; margin-top: 2px; color: var(--text); white-space: nowrap; }
 .wx-t .c { font-family: var(--font-num); font-size: 13px; font-weight: 600; margin-top: 1px; }
 .wx-t .c.pos { color: var(--up); } .wx-t .c.neg { color: var(--down); }
