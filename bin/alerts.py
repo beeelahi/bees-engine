@@ -34,6 +34,7 @@ CRED = os.path.join(ROOT, ".telegram")
 EXPORT = os.path.join(ROOT, "web_export", "highlights.json")
 SITE = "https://beesells.xyz"
 MAX_PER_RUN = 12
+MAX_TEXT = 3900           # characters per message (Telegram refuses more than 4096)
 FRESH_DAYS = 2            # never alert on anything older than this (no backlog floods)
 TOKEN_RE = r"[0-9]{6,12}:[A-Za-z0-9_-]{30,64}"
 CHAT_RE = r"-?[0-9]{3,20}"
@@ -76,7 +77,7 @@ def _curl(url, payload=None):
 def send(token, chat, text):
     import tempfile
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump({"chat_id": chat, "text": text[:3900], "disable_web_page_preview": True}, f)
+        json.dump({"chat_id": chat, "text": text[:MAX_TEXT], "disable_web_page_preview": True}, f)
         path = f.name
     try:
         os.chmod(path, 0o600)
@@ -236,15 +237,22 @@ def run(con, log=print, problems=()):
     evs = events(con, today)
     if os.path.exists(EXPORT):
         evs += move_events()
-    todo = [(k, t) for k, t in evs if k not in sent]
-    todo += [(f"problem:{p}:{today}", f"Dashboard problem: {p}") for p in problems if f"problem:{p}:{today}" not in sent]
+    # engine problems first: on a busy day they must not wait behind market events
+    todo = [(f"problem:{p}:{today}", f"Dashboard problem: {p}") for p in problems if f"problem:{p}:{today}" not in sent]
+    todo += [(k, t) for k, t in evs if k not in sent]
     n = 0
     lines = []
+    room = MAX_TEXT - 100                         # the title, the "more" line and the link
     for k, t in todo[:MAX_PER_RUN]:
-        lines.append("• " + t)
+        line = "• " + t
+        if lines and len(line) + 1 > room:        # does not fit whole: stays unsent, so the next run sends it
+            break
+        line = line[:room - 1]
+        room -= len(line) + 1
+        lines.append(line)
         con.execute("INSERT OR IGNORE INTO alerts_sent VALUES(?,?,?)", (k, stamp, t))
     if lines:
-        more = len(todo) - MAX_PER_RUN
+        more = len(todo) - len(lines)
         msg = "Bee's Dashboard\n" + "\n".join(lines) + (f"\n…and {more} more on the site." if more > 0 else "") + f"\n{SITE}"
         send(*cred, msg)
         n = len(lines)
