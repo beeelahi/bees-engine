@@ -679,19 +679,38 @@ def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def load_state():
+def load_state(log_=print, path=None):
+    """The paper record of every plan (fills, position, which plans already started). Missing: a fresh start.
+    Present but unreadable (a cut-off or damaged write): the file is kept beside it as plans_state.json.unreadable-<time>
+    before a fresh start, so the record can be recovered by hand instead of being overwritten by the next save."""
+    path = path or STATE
     try:
-        with open(STATE) as f:
-            return json.load(f)
-    except (OSError, ValueError):
+        with open(path) as f:
+            d = json.load(f)
+        if not isinstance(d, dict) or not isinstance(d.get("plans"), dict) or not isinstance(d.get("reviews"), dict):
+            raise ValueError("not a plans record")
+        return d
+    except FileNotFoundError:
+        return {"plans": {}, "reviews": {}}
+    except (OSError, ValueError) as e:
+        kept = f"{path}.unreadable-{now_iso().replace(':', '')}"
+        try:
+            os.replace(path, kept)
+        except OSError:
+            kept = None
+        log_(f"plans: state file unreadable ({type(e).__name__}); "
+             + (f"kept as {os.path.basename(kept)}, " if kept else "could not move it aside, ") + "started a fresh one")
         return {"plans": {}, "reviews": {}}
 
 
-def save_state(S):
-    os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    with open(STATE + ".tmp", "w") as f:
+def save_state(S, path=None):
+    path = path or STATE
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
         json.dump(S, f, separators=(",", ":"))
-    os.replace(STATE + ".tmp", STATE)
+        f.flush()
+        os.fsync(f.fileno())                # on disk before it replaces the old file (a crash leaves old or new, whole)
+    os.replace(path + ".tmp", path)
 
 
 def tick(db, S, owner, now_ms, log_=print):
@@ -764,7 +783,7 @@ def run(log_=print):
         cred = read_cred()
     url, key = auth_config()
     db = Supa(url, key, cred["email"], cred["password"])
-    S = load_state()
+    S = load_state(log_)
     log_(f"plans: running for owner {cred['owner'][:8]}..")
     while True:
         try:
