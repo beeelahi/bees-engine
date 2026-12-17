@@ -37,6 +37,8 @@ import venues  # noqa: E402  pairs tracked from another exchange (ZIG on MEXC)
 HISTORY_START = "2017-07-01"   # before Binance's first candles: = full history since each listing
 DISPLAY_DAYS = 730             # CSV exports show the last 2 years; the DB keeps everything
 QUOTE = "USDT"
+EXTERNAL_GRACE_H = 6            # an external-venue pair still missing yesterday's candle this long after the day closed
+                                # stops holding back the whole run (thin venues can skip a day); Binance pairs never do
 MIN_VOL_USDT = 100_000          # 24h quote volume floor for the filtered view
 STABLE_BASES = {"USDC", "FDUSD", "TUSD", "BUSD", "USDP", "DAI", "EUR", "EURI", "AEUR",
                 "GBP", "AUD", "TRY", "BRL", "PAX", "USD1", "XUSD", "USDS", "SUSD", "UST",
@@ -291,6 +293,16 @@ def contiguous(dates):
     return out
 
 
+def holds_back(sym, last_day, now_ms):
+    """True when a pair still awaiting its candle for last_day must keep the run INCOMPLETE. Binance pairs and pinned pairs
+    (ZIG): always. The coin library's external pairs: only for EXTERNAL_GRACE_H hours after last_day closed, so one thin pair on KuCoin / Gate /
+    MEXC that skips a day cannot freeze the whole universe's 'synced through' date (it is still retried every run)."""
+    if not venues.is_external(sym) or venues.is_pinned(sym):     # Binance pairs and ZIG (tracked on purpose): strict
+        return True
+    closed_ms = int((datetime.strptime(last_day, "%Y-%m-%d").replace(tzinfo=timezone.utc) + timedelta(days=1)).timestamp() * 1000)
+    return now_ms - closed_ms < EXTERNAL_GRACE_H * 3_600_000
+
+
 def sync_pair(con, sym, hist_start, last_day, now_ms, stamp, stopped=False):
     """Bring one pair fully up to date. Returns (rows_added, complete_bool)."""
     backfilled, first_candle = con.execute(
@@ -459,7 +471,11 @@ def run_sync(con, force):
             a, complete = sync_pair(con, sym, hist_start, last_day, now_ms, stamp)
             added += a
             if not complete:
-                incomplete.append(sym)
+                if holds_back(sym, last_day, now_ms):
+                    incomplete.append(sym)
+                else:
+                    log.warning(f"  {sym}: external pair still without its {last_day} candle {EXTERNAL_GRACE_H}+ h after the "
+                                f"day closed; not holding back the run (retried next time)")
         except Exception as e:
             con.rollback()
             failures.append(sym)
