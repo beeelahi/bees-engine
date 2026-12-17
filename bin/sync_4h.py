@@ -134,6 +134,7 @@ def audit(con, stamp, n=AUDIT_SAMPLE):
 
 def run(con, api, today, stamp, now_ms=None, budget_s=H4_BUDGET_S):
     """One pass. Returns a dict for the log."""
+    import venues
     t0 = time.time()
     con.executescript(SCHEMA_4H)
     now_ms = now_ms or int(time.time() * 1000)
@@ -147,8 +148,8 @@ def run(con, api, today, stamp, now_ms=None, budget_s=H4_BUDGET_S):
     order = sorted(pairs, key=lambda p: (0 if (p[0] in state and state[p[0]][2]) else 1, p[0]))
     # top-ups of pairs already downloaded: fetched in parallel (a few hundred small requests, ~2 weight each, well
     # under the 6000/minute limit), stored serially below
-    todo = [(sym, state[sym][1] + H4_MS) for sym, _, _ in order
-            if sym in state and state[sym][2] and not state[sym][3] and state[sym][1] and state[sym][1] + 2 * H4_MS <= now_ms]
+    todo = [(sym, state[sym][1] + H4_MS) for sym, _, trading in order
+            if sym in state and state[sym][2] and (trading or not state[sym][3]) and state[sym][1] and state[sym][1] + 2 * H4_MS <= now_ms]
     pre = {}
     if todo:
         from concurrent.futures import ThreadPoolExecutor
@@ -164,7 +165,7 @@ def run(con, api, today, stamp, now_ms=None, budget_s=H4_BUDGET_S):
                     pre[sym] = res
     for sym, since, trading in order:
         st = state.get(sym)
-        if st and st[3]:                    # delisted and complete: nothing more will come
+        if st and st[3] and not trading:    # delisted and complete: nothing more will come (trading again: resume)
             done += 1
             continue
         start = (st[1] + H4_MS) if (st and st[1]) else _ms(since)
@@ -177,6 +178,16 @@ def run(con, api, today, stamp, now_ms=None, budget_s=H4_BUDGET_S):
         try:
             rows, reached_end = pre.pop(sym) if sym in pre else _fetch(api, sym, start, now_ms, deadline if not (st and st[2]) else time.time() + 120)
         except Exception as e:              # one bad symbol must not stop the rest
+            if isinstance(e, venues.Refused) and not trading:
+                # no longer trading and its exchange refuses the request (a delisted symbol): keep what is stored and
+                # stop asking; if it ever trades again it resumes from its last candle
+                con.execute("INSERT OR REPLACE INTO h4_state VALUES(?,?,?,?,?,?)",
+                            (sym, _ms(since), st[1] if st else None, st[2] if st else 0, 1, stamp))
+                con.commit()
+                done += 1
+                consec = 0
+                log.info(f"  4h {sym}: no longer trading and refused by its exchange, closed ({e})")
+                continue
             errors += 1
             consec += 1
             log.warning(f"  4h {sym}: {e}")
