@@ -7,7 +7,8 @@ Fails (exit 1) and lists every problem when the published data is stale, missing
 daily package built within 36 hours and data through yesterday or the day before; live prices refreshed within
 45 minutes for 90%+ of the universe; 4-hour charts within 6 hours, 1-hour charts within 3 hours (ZIG included);
 every core file parses; the bots' integrity check is "ok"; the page carries its security policy; the privacy and
-terms pages answer. Prints a short summary either way.
+terms pages answer; no data file is too big for the page's offline copy. Prints a short summary either way, with
+the size of what a visitor downloads for the first paint and in the background.
 """
 import json
 import sys
@@ -15,6 +16,25 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 UA = {"User-Agent": "bees-live-check/1.0", "Cache-Control": "no-cache"}
+# what web/index.html loads (loadAll / loadBackground): the first paint waits for FIRST, BACKGROUND follows
+FIRST = ("overview", "screener", "pairs/index", "highlights", "listings", "weekly",
+         "derivs", "shortlist", "prices", "moves", "paper4h", "bot_live")
+BACKGROUND = ("signals", "watch", "bot")
+CACHE_LIMIT = 8_000_000     # the page keeps an offline copy only of data files shorter than this (cachePut, t.length < 8e6)
+
+
+def mb(n):
+    return f"{n / 1e6:.2f} MB"
+
+
+def size_report(sizes, page_len):
+    """sizes: {data file name: characters} for the files that answered. Returns (notes, problems)."""
+    first = sum(sizes.get(f, 0) for f in FIRST)
+    notes = [f"first paint: page {mb(page_len)} + {sum(f in sizes for f in FIRST)} data files {mb(first)} = {mb(page_len + first)} (before compression)",
+             "loaded after: " + ", ".join(f"{f} {mb(sizes[f])}" for f in BACKGROUND if f in sizes)]
+    probs = [f"data/{f}.json is {mb(n)}: too big for the page's offline copy (limit {mb(CACHE_LIMIT)})"
+             for f, n in sorted(sizes.items()) if n >= CACHE_LIMIT]
+    return notes, probs
 
 
 def get(base, path):
@@ -29,13 +49,20 @@ def ts(s):
 
 def main(base):
     now, probs, notes = datetime.now(timezone.utc), [], []
-    J = {}
+    J, sizes = {}, {}
     for f in ("overview", "screener", "highlights", "signals", "bot", "prices", "moves", "shortlist", "h4/index", "h1/index", "pairs/index"):
         try:
             code, body = get(base, f"data/{f}.json")
+            sizes[f] = len(body)
             J[f] = json.loads(body)
         except Exception as e:
             probs.append(f"data/{f}.json: {str(e)[:120]}")
+    for f in FIRST + BACKGROUND:         # the rest of what a visitor downloads: measured only (optional files may be absent)
+        if f not in sizes and f not in J:
+            try:
+                sizes[f] = len(get(base, f"data/{f}.json")[1])
+            except Exception:
+                pass
     ov = J.get("overview") or {}
     if ov:
         age = (now - ts(ov["generated_utc"])).total_seconds() / 3600
@@ -83,6 +110,7 @@ def main(base):
     integ = (bot.get("portfolio") or {}).get("integrity")
     if bot and integ not in (None, "ok"):
         probs.append(f"bot integrity check: {integ}")
+    page = ""
     try:
         code, page = get(base, "index.html")
         if "Content-Security-Policy" not in page:
@@ -91,6 +119,9 @@ def main(base):
             probs.append("the page looks like an old version")
     except Exception as e:
         probs.append(f"index.html: {str(e)[:120]}")
+    size_notes, size_probs = size_report(sizes, len(page))
+    notes += size_notes
+    probs += size_probs
     for f in ("privacy.html", "terms.html"):
         try:
             get(base, f)
