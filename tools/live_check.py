@@ -61,8 +61,8 @@ def main(base):
         if f not in sizes and f not in J:
             try:
                 sizes[f] = len(get(base, f"data/{f}.json")[1])
-            except Exception:
-                pass
+            except Exception:    # optional files (derivs, paper4h, bot_live, watch) may not exist; a missing core file is reported above
+                continue
     ov = J.get("overview") or {}
     if ov:
         age = (now - ts(ov["generated_utc"])).total_seconds() / 3600
