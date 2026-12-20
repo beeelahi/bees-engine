@@ -5,6 +5,7 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- Tests for the bot simulator (bin/bot_sim.py had none): entry at the next open (never the signal close), stop and gap-through-stop exits, 1% risk sizing and the 20% per-position cap, max positions, the week-long data-gap exit, fees and short carry counted exactly once, and the scorecard maths (drawdown, profit factor, losing streak, partial take-profits). Tests only; nothing in the trading logic changes.
 - Research: research/stf_neck.py tests whether the watcher can find head and shoulders the way Bilal draws them (neckline from before the left shoulder, wide patterns, a skipped dip, no weekend candles) and whether those trades pay, before and after costs. Nothing live changes.
 - The stf-log server command also shows the stocks watcher and whether Telegram is set up.
 - STF HNS on volatile US stocks (Bilal, 15 Dec): separate sub-tabs, never mixed with his six markets, for the 20 most volatile (median daily range) Binance stock perpetuals that trade at least $10M a day and whose company is in the Nasdaq-100, S&P 500 or Dow (chosen by rule every week, bin/stf_stocks.py). Same watcher and rules, its own log, no Telegram alerts.
