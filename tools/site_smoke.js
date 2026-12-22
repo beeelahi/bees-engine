@@ -39,6 +39,10 @@ const ROUTES = ["overview", "plans", "world", "coins", "ma", "stf", "stf/1h", "s
       if (vp.n === "phone" && r.startsWith("pair/")) {   // small links a thumb must hit (e.g. "draw" on the chart's trend boxes)
         const tiny = await p.evaluate(() => [...document.querySelectorAll(".pair-trend .label a")].filter(a => { const b = a.getBoundingClientRect(); return b.width && (b.height < 24 || b.width < 24); }).length);
         if (tiny) bad.push(`${tiny} link(s) smaller than a 24px tap target`); }
+      if (vp.n === "phone") {   // a tick box is tapped through its label, so the label must be a 24px-tall target
+        const lab = await p.evaluate(() => [...document.querySelectorAll("section.view:not([hidden]) label")].filter(l => l.querySelector('input[type="checkbox"]'))
+          .filter(l => { const b = l.getBoundingClientRect(); return b.width && b.height < 24; }).length);
+        if (lab) bad.push(`${lab} tick box label(s) shorter than a 24px tap target`); }
       if (st.views !== 1) bad.push(`${st.views} views visible`); if (st.text < 40) bad.push("view is empty"); if (st.over > 2) bad.push(`page ${st.over}px wider than the screen`); if (st.cut.length) bad.push(`current tab/pill cut off: ${st.cut.join(", ")}`);
       console.log(`${vp.n.padEnd(8)} #${r.padEnd(24)} ${bad.length ? "FAIL " + bad.join(" | ") : "ok"}`);
       if (bad.length) fails.push(`${vp.n} #${r}: ${bad.join(" | ")}`);
