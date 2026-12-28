@@ -66,5 +66,23 @@ class Paper4hTest(unittest.TestCase):
         self.assertLess(x["r"], -0.9)
 
 
+class Paper4hExportTest(unittest.TestCase):
+    def test_unchanged_export_is_marked_fresh(self):
+        # a quiet bot (no trades, nothing open) writes the same paper4h.json; its age must still show it ran
+        con = sqlite3.connect(":memory:")
+        con.execute("CREATE TABLE candles_4h(symbol, open_ms, open, high, low, close, volume_usdt, close_ms)")
+        d = tempfile.mkdtemp()
+        st = {"start_ms": T0, "equity": B.START_EQ, "open": [], "pending": [], "closed": [], "head": "0" * 64}
+        B.export(con, st, d, stats_path=os.path.join(d, "none.json"))
+        dst = os.path.join(d, "paper4h.json")
+        with open(dst) as f:
+            before = f.read()
+        os.utime(dst, (1_000_000, 1_000_000))                     # pretend it was written long ago
+        B.export(con, st, d, stats_path=os.path.join(d, "none.json"))
+        self.assertGreater(os.path.getmtime(dst), 1_000_000 + 86400)
+        with open(dst) as f:
+            self.assertEqual(f.read(), before)
+
+
 if __name__ == "__main__":
     unittest.main()

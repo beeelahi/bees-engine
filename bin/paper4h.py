@@ -158,8 +158,10 @@ def export(con, st, out_dir, stats_path=None):
     text = json.dumps(data, separators=(",", ":"))
     if os.path.exists(dst):
         with open(dst) as f:
-            if f.read() == text:
-                return
+            same = f.read() == text
+        if same:                     # nothing new (no trade, no open position): mark it checked, so the server's health
+            os.utime(dst)            # check (file age) does not call a quiet bot stale; the content, so the site, is unchanged
+            return
     with open(dst + ".tmp", "w") as f:
         f.write(text)
     os.replace(dst + ".tmp", dst)
