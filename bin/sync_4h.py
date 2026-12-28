@@ -16,7 +16,7 @@ import logging
 import time
 from datetime import datetime, timedelta, timezone
 
-log = logging.getLogger("binance")
+log = logging.getLogger("binance_sync")   # the sync log's logger: errors reach logs/sync.log and the daily check
 
 H4_DAYS = 1095            # 3 years (approved 2026-10-25)
 H4_MS = 4 * 3600 * 1000
