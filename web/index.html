@@ -378,6 +378,7 @@ ol.rules { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--
 .hl-day { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: 16px 4px 6px; border-bottom: 1px solid var(--line); }
 .hl-day:first-child { padding-top: 2px; }
 .hl-how summary { cursor: pointer; font-weight: 600; list-style: revert; }
+@media (max-width: 640px) { details:not(.hx-more) > summary { padding-block: 3px; } .ov-link, .oc-go { display: inline-block; padding-block: 4px; } }   /* phone: section toggles and "›" links at least 24px tall for a thumb */
 .hl-panel > .card:first-child { margin-top: 0; }
 .sub-panel, .hl-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .lab-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; }
