@@ -16,6 +16,17 @@ DATA = os.path.join(ROOT, "data")
 MAX_ROWS = 2000
 
 
+def _sig(x, n=8):
+    """A float cut to n significant digits: exact enough for any price or amount shown on the page, a third the size of a raw
+    float in the JSON, and unlike round(x, 8) it keeps sub-cent prices whole (PEPE 3.705e-06 stays 3.705e-06, not 3.71e-06).
+    Order, fill and event prices keep 8 (an exact tick up to 999,999.99); the hourly chart price needs only 7."""
+    return float(f"{x:.{n}g}") if isinstance(x, float) else x
+
+
+def _row(r):
+    return [_sig(x) for x in r]
+
+
 def _variant(path):
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
     try:
@@ -35,26 +46,26 @@ def _variant(path):
                 r = con.execute(f"SELECT COALESCE(SUM(rounds),0), COALESCE(SUM(profit_usdt),0) FROM {t}").fetchone()
                 rounds, profit = rounds + r[0], profit + r[1]
         value, hold = coins * mid + usdt, st["coins"] * mid + st["usdt"]
-        out = {"started_utc": st["utc"], "start_price": st["mid"], "price": mid, "settings": st.get("settings", {}),
+        out = {"started_utc": st["utc"], "start_price": _sig(st["mid"]), "price": _sig(mid), "settings": st.get("settings", {}),
                "start_coins": st["coins"], "start_usdt": st["usdt"], "coins": round(coins, 2), "usdt": round(usdt, 2),
                "value_usdt": round(value, 2), "hold_usdt": round(hold, 2), "vs_hold_usdt": round(value - hold, 2),
                "rounds": rounds, "profit_usdt": round(profit, 2), "fills": fills[0], "traded_usdt": round(fills[1], 2),
                "fees_usdt": round(fills[2], 4), "setup": meta.get("u_setting"),
                "taker_fills": con.execute("SELECT COUNT(*) FROM p_fills WHERE liquidity='taker'").fetchone()[0],
                "open_orders": con.execute("SELECT COUNT(*) FROM p_orders WHERE status IN ('NEW','PARTIALLY_FILLED')").fetchone()[0]}
-        out["snaps"] = [[t, round(m, 8), round(v, 2), round(h, 2)] for t, m, v, h in
+        out["snaps"] = [[t, _sig(m, 7), round(v, 2), round(h, 2)] for t, m, v, h in
                         con.execute(f"SELECT utc, mid, value, hold_value FROM (SELECT * FROM p_snap ORDER BY utc DESC LIMIT {MAX_ROWS}) ORDER BY utc")]
         if has("bee_meta"):
             k = ("base", "base_utc", "base_from", "ladders", "rounds", "profit_usdt", "proceeds_usdt", "spent_usdt", "last_fill_utc", "active_utc")
             r = con.execute("SELECT " + ", ".join(k) + " FROM bee_meta").fetchone()
             out["bee"] = dict(zip(k, r)) if r else None
-            out["units"] = [list(u) for u in con.execute(
+            out["units"] = [_row(u) for u in con.execute(
                 "SELECT ladder, k, state, kind, sell_px, buy_px, qty, cycles, updated_utc FROM bee_units ORDER BY ladder, k")]
-            out["events"] = [list(e) for e in con.execute(
+            out["events"] = [_row(e) for e in con.execute(
                 f"SELECT utc, event, ladder, k, price, qty, profit, note FROM bee_log ORDER BY rowid DESC LIMIT {MAX_ROWS}")]
-            out["fill_list"] = [list(f) for f in con.execute(
+            out["fill_list"] = [_row(f) for f in con.execute(
                 f"SELECT utc, side, price, qty, liquidity FROM p_fills ORDER BY n DESC LIMIT {MAX_ROWS}")]
-            out["orders"] = [list(o) for o in con.execute(
+            out["orders"] = [_row(o) for o in con.execute(
                 "SELECT side, price, qty - filled FROM p_orders WHERE status IN ('NEW','PARTIALLY_FILLED') ORDER BY price DESC")]
         return out
     finally:
