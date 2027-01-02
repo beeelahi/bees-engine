@@ -366,6 +366,10 @@ class BeePaperTest(unittest.TestCase):
             self.assertEqual(len(b["units"]), 5)
             self.assertEqual(b["bee"]["ladders"], 1)
             self.assertEqual(len([o for o in b["orders"] if o[0] == "BUY"]), 2)
+            nums = [x for k in ("units", "events", "fill_list", "orders", "snaps") for r in b[k] for x in r if isinstance(x, float)]
+            self.assertTrue(nums)
+            self.assertTrue(all(x == float(f"{x:.8g}") for x in nums))    # published cut to 8 significant digits
+            self.assertTrue(all(r[1] == float(f"{r[1]:.7g}") for r in b["snaps"]))   # the hourly chart price to 7
             out = tempfile.mkdtemp()
             self.assertTrue(mm_site.export(out, data=tmp))
             self.assertFalse(mm_site.export(out, data=tmp))                 # unchanged: not rewritten
@@ -374,6 +378,19 @@ class BeePaperTest(unittest.TestCase):
         finally:
             P.DATA, P.mm_bot.STOP, P.mm_bee.STOP = old
             shutil.rmtree(tmp)
+
+
+class SiteNumbersTest(unittest.TestCase):
+    def test_significant_digits(self):
+        import mm_site
+        self.assertEqual(mm_site._sig(3.705e-06), 3.705e-06)               # sub-cent prices keep every digit
+        self.assertEqual(mm_site._sig(0.024395512345678), 0.024395512)
+        self.assertEqual(mm_site._sig(237812.1284185493), 237812.13)
+        self.assertEqual(mm_site._sig(14999.999999999998), 15000.0)
+        self.assertEqual(mm_site._sig(-1.5e-12), -1.5e-12)                 # a tiny loss keeps its sign
+        self.assertEqual(mm_site._sig(0.041399867371, 7), 0.04139987)       # ZIG chart price: as short as round(x, 8) was
+        self.assertEqual(mm_site._sig(100000.01), 100000.01)                # an exact BTC tick survives
+        self.assertEqual(mm_site._row(["2027-01-02T00:00:00Z", "SELL", 1, None, 0.1 + 0.2]), ["2027-01-02T00:00:00Z", "SELL", 1, None, 0.3])
 
 
 class EventTextTest(unittest.TestCase):
